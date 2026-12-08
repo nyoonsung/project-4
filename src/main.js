@@ -20,7 +20,7 @@ const defaultWeekly = () => [
 ];
 function freshProfile(){
  const owned=counts(STARTER_DECK);
- return {version:1,name:"모험가",gold:200,dust:0,collection:owned,decks:[{name:"기본 덱",cards:[...STARTER_DECK]}],activeDeck:0,freePacks:0,pity:0,tutorialDone:false,dailyDate:today(),weeklyDate:monday(),dailyBonus:false,dailyMissions:defaultDaily(),weeklyMissions:defaultWeekly(),stats:{games:0,wins:0,losses:0,draws:0,summons:0,spells:0,uses:0},settings:{font:100,contrast:false,skip:false,shake:true,music:35,sfx:70}};
+ return {version:1,name:"모험가",gold:200,dust:0,collection:owned,decks:[{name:"기본 덱",cards:[...STARTER_DECK]}],activeDeck:0,freePacks:0,pity:0,tutorialDone:false,dailyDate:today(),weeklyDate:monday(),dailyBonus:false,dailyMissions:defaultDaily(),weeklyMissions:defaultWeekly(),dailyFirstWin:"",stats:{games:0,wins:0,losses:0,draws:0,summons:0,spells:0,uses:0},settings:{font:100,contrast:false,skip:false,shake:true,music:35,sfx:70}};
 }
 function loadProfile(){
  try{
@@ -38,7 +38,7 @@ function rotateMissions(){
 }
 rotateMissions();
 
-let screen="home",game=null,modal="",selectedCard=-1,selectedAttacker=null,selectedMover=null,selectedMulligan=new Set(),difficulty="보통",aiBusy=false,clock=null,settled=false,turnStats={summons:0,spells:0,uses:0},filters={q:"",rarity:"전체",type:"전체",owned:"전체"},deckSearch="",deckDraft=null,packResults=null,tutorialStep=0,toastHandle=null;
+let screen="home",game=null,gameMode="practice",modal="",selectedCard=-1,selectedAttacker=null,selectedMover=null,selectedMulligan=new Set(),difficulty="보통",aiBusy=false,clock=null,settled=false,turnStats={summons:0,spells:0,uses:0},filters={q:"",rarity:"전체",type:"전체",owned:"전체"},deckSearch="",deckDraft=null,packResults=null,tutorialStep=0,toastHandle=null;
 let online=false,roomSocket=null,roomCode="",onlineRole="",localSide=0;
 const app=$("#app");
 
@@ -245,7 +245,9 @@ function applyAction(side,action){
 }
 function dispatch(action){
  if(!game)return;
+ if(online&&onlineRole==="guest"){if(roomSocket?.readyState===WebSocket.OPEN)roomSocket.send(JSON.stringify({type:"action",payload:action}));return;}
  applyAction(localSide,action);
+ if(online&&onlineRole==="host"&&roomSocket?.readyState===WebSocket.OPEN)roomSocket.send(JSON.stringify({type:"state",payload:game}));
  render();
  if(game.result){finishMatch();return;}
  maybeAi();
@@ -294,6 +296,7 @@ function connectRoom(code){
   if(m.type==="connected"){onlineRole=m.role;localSide=m.role==="host"?0:1;toast(m.role==="host"?"친선 방을 열었습니다.":"친선 방에 참가했습니다.");}
   if(m.type==="peer-joined"&&onlineRole==="host")roomSocket.send(JSON.stringify({type:"state",payload:game}));
   if(m.type==="state"&&onlineRole==="guest"){game=m.payload;screen="match";render();}
+  if(m.type==="clock"&&onlineRole==="guest"&&game){game.turnSeconds=m.payload?.turnSeconds??game.turnSeconds;render();}
   if(m.type==="action"&&onlineRole==="host"){applyAction(1,m.payload);roomSocket.send(JSON.stringify({type:"state",payload:game}));render();}
   if(m.type==="peer-disconnected")toast("상대 연결이 끊어졌습니다. 60초 안에 재접속해야 합니다.");
  };
