@@ -62,12 +62,32 @@ function emoji(c){
  for(const [k,v] of map)if(c.name.includes(k))return v;
  return c.type==="주문"?"✨":"🧙";
 }
+const FRIEND_PORTRAITS={
+ L01:"soldier.png",L02:"female.png",L03:"adventurer.png",L04:"player.png",
+ L05:"female.png",L06:"zombie.png",L07:"adventurer.png",L08:"soldier.png",
+ L09:"female.png",L10:"player.png",L11:"soldier.png",L12:"player.png",
+ L13:"soldier.png",L14:"player.png",L15:"soldier.png",L16:"female.png"
+};
+function cardPortrait(c){
+ if(c.type!=="하수인")return null;
+ if(FRIEND_PORTRAITS[c.id])return FRIEND_PORTRAITS[c.id];
+ const name=c.name||"";
+ if(/마녀|술사|점쟁이|예언자|사서|약초사|약제사|마술|치유|무희|안내자|안내꾼|집배원|수집가/.test(name))return "female.png";
+ if(/기사|수호|창병|용병|장군|검객|전사|대장|기사견|병문|정비공/.test(name))return "soldier.png";
+ if(/도깨비|고블린|버섯|거북|골렘|사슴|여우|용암|도롱뇽|히드라|멧돼지|벌레|도마뱀|매기사|나방|들소|황새|수레|괴물|포자/.test(name))return "zombie.png";
+ if(/참새|제비|정찰|매|새|종달새|나비|운반선|연 조종사/.test(name))return "player.png";
+ return "adventurer.png";
+}
+function portraitHTML(c){
+ const portrait=cardPortrait(c);
+ return portrait?'<img class="card-portrait" src="/assets/cards/'+portrait+'" alt="" loading="lazy">':'<span class="art-icon">'+emoji(c)+'</span>';
+}
 function cardHTML(c,options={}){
  const small=!!options.small, owned=options.owned;
  const cls=small?"hand-card":"collection-card rarity-"+rarityClass(c.rarity);
  const stats=c.type==="하수인"?'<div class="card-stats"><span>⚔ '+c.atk+'</span><span>♥ '+c.hp+'</span></div>':'<div class="card-stats"><span>주문</span><span></span></div>';
  return '<div class="'+cls+'" data-card="'+c.id+'" '+(small?'':'data-act="detail" data-id="'+c.id+'"')+'>'+
-  '<div class="card-art '+rarityClass(c.rarity)+'"><span class="rarity-tag rarity-'+c.rarity+'">'+c.rarity+'</span><span class="card-cost">'+c.cost+'</span><span class="art-icon">'+emoji(c)+'</span></div>'+
+  '<div class="card-art '+rarityClass(c.rarity)+'"><span class="rarity-tag rarity-'+c.rarity+'">'+c.rarity+'</span><span class="card-cost">'+c.cost+'</span>'+portraitHTML(c)+'</div>'+
   '<div class="card-info"><div class="card-name">'+esc(c.name)+'</div>'+stats+'<div class="card-text">'+esc(c.text)+'</div></div>'+
   (owned!==undefined?'<span class="card-count">'+owned+'장</span>':'')+'</div>';
 }
@@ -175,7 +195,7 @@ function unitHTML(u,side,row,index){
  const taunt=effectiveTaunt(game,side,u),ranged=effectiveRanged(game,side,u);
  const badges=[taunt?"도발":"",ranged?"원거리":"",u.charge?"돌진":"",u.shield?"보호막":"",u.stealth?"잠행":""].filter(Boolean).join(" · ");
  const canAttack=legalTargets(game,side,u.iid).length>0;
- return '<div class="unit-card '+(taunt?"taunt ":"")+(u.shield?"shield ":"")+(selected?"selected":"")+'" data-act="'+(legal||spell?"target-unit":"unit")+'" data-side="'+side+'" data-iid="'+u.iid+'"><div class="unit-name">'+unitName(u)+'</div><div class="unit-art">'+(CARD_BY_ID[u.id]?emoji(CARD_BY_ID[u.id]):"✨")+'</div><div class="unit-stats"><span>⚔ '+effectiveAttack(game,side,u)+'</span><span>♥ '+u.hp+'/'+u.maxHp+'</span></div><div class="unit-keywords">'+badges+'</div>'+(own&&game.current===localSide&&game.phase==="action"?'<div class="unit-actions"><button data-act="unit-attack" data-iid="'+u.iid+'" '+(!canAttack?"disabled":"")+'>공격</button><button data-act="unit-move" data-iid="'+u.iid+'" '+(game.players[localSide].moved||u.attackedTurn===game.turn||u.movedTurn===game.turn?"disabled":"")+'>이동</button></div>':'')+'</div>';
+ return '<div class="unit-card '+(taunt?"taunt ":"")+(u.shield?"shield ":"")+(selected?"selected":"")+'" data-act="'+(legal||spell?"target-unit":"unit")+'" data-side="'+side+'" data-iid="'+u.iid+'"><div class="unit-name">'+unitName(u)+'</div><div class="unit-art">'+(CARD_BY_ID[u.id]?portraitHTML(CARD_BY_ID[u.id]):"✨")+'</div><div class="unit-stats"><span>⚔ '+effectiveAttack(game,side,u)+'</span><span>♥ '+u.hp+'/'+u.maxHp+'</span></div><div class="unit-keywords">'+badges+'</div>'+(own&&game.current===localSide&&game.phase==="action"?'<div class="unit-actions"><button data-act="unit-attack" data-iid="'+u.iid+'" '+(!canAttack?"disabled":"")+'>공격</button><button data-act="unit-move" data-iid="'+u.iid+'" '+(game.players[localSide].moved||u.attackedTurn===game.turn||u.movedTurn===game.turn?"disabled":"")+'>이동</button></div>':'')+'</div>';
 }
 function slotHTML(side,row,index){
  const unit=game.players[side].board[row][index],own=side===localSide;
@@ -197,7 +217,7 @@ function matchView(){
  if(!game)return homeView();
  const mine=game.players[localSide],enemy=game.players[1-localSide],myTurn=game.current===localSide,waiting=!myTurn||game.phase==="resource"||game.phase==="mulligan";
  const hand=mine.hand.map((c,i)=>'<div data-act="hand" data-index="'+i+'" class="hand-card '+(selectedCard===i?"selected":"")+'">'+
- '<div class="card-art '+rarityClass(c.rarity)+'"><span class="rarity-tag rarity-'+c.rarity+'">'+c.rarity+'</span><span class="card-cost">'+c.cost+'</span><span class="art-icon">'+emoji(c)+'</span></div><div class="card-info"><div class="card-name">'+esc(c.name)+'</div><div class="card-stats"><span>'+(c.type==="하수인"?"⚔ "+c.atk+" · ♥ "+c.hp:"주문")+'</span><span></span></div><div class="card-text">'+esc(c.text)+'</div></div></div>').join("");
+ '<div class="card-art '+rarityClass(c.rarity)+'"><span class="rarity-tag rarity-'+c.rarity+'">'+c.rarity+'</span><span class="card-cost">'+c.cost+'</span>'+portraitHTML(c)+'</div><div class="card-info"><div class="card-name">'+esc(c.name)+'</div><div class="card-stats"><span>'+(c.type==="하수인"?"⚔ "+c.atk+" · ♥ "+c.hp:"주문")+'</span><span></span></div><div class="card-text">'+esc(c.text)+'</div></div></div>').join("");
  const hero=side=>'<div class="hero-panel '+(side===1-localSide?"enemy":"")+'" data-act="hero" data-side="'+side+'"><div class="hero-portrait">'+(side===localSide?"🧙":"👹")+'</div><div><div class="hero-name">'+esc(game.players[side].name)+'</div><div class="hero-hp">♥ '+Math.max(0,game.players[side].heroHp)+'</div></div><span class="resource-display">'+game.players[side].mana+'/'+game.players[side].maxMana+'</span></div>';
  const renderRow=(side,row)=>'<div class="row-label">'+(side===1-localSide?"상대 ":"내 ") +(row==="front"?"전열":"후열")+'</div><div class="board-row">'+[0,1,2].map(i=>slotHTML(side,row,i)).join("")+'</div>';
  return '<div class="match-shell"><div class="match-top">'+hero(1-localSide)+'<div class="turn-clock '+(game.turnSeconds<=15?"warn":"")+'">TURN '+game.turn+' · '+(game.turnSeconds??75)+'s</div>'+hero(localSide)+'</div>'+
