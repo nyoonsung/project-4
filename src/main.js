@@ -18,9 +18,13 @@ const defaultWeekly = () => [
  {id:"weeklyWin",title:"승리를 향해",desc:"대전 5회 승리",goal:5,progress:0,gold:100,dust:50,claimed:false},
  {id:"weeklyUse",title:"카드의 흐름",desc:"카드 20장 사용",goal:20,progress:0,gold:100,dust:50,claimed:false}
 ];
+function createPlayerId(){
+ try { if(typeof crypto!=="undefined"&&crypto.randomUUID)return crypto.randomUUID(); } catch {}
+ return "p_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,12);
+}
 function freshProfile(){
  const owned=counts(STARTER_DECK);
- return {version:1,name:"모험가",gold:200,dust:0,collection:owned,decks:[{name:"기본 덱",cards:[...STARTER_DECK]}],activeDeck:0,freePacks:0,pity:0,tutorialDone:false,dailyDate:today(),weeklyDate:monday(),dailyBonus:false,dailyMissions:defaultDaily(),weeklyMissions:defaultWeekly(),dailyFirstWin:"",stats:{games:0,wins:0,losses:0,draws:0,summons:0,spells:0,uses:0},settings:{font:100,contrast:false,skip:false,shake:true,music:35,sfx:70}};
+ return {version:1,playerId:createPlayerId(),name:"모험가",gold:200,dust:0,collection:owned,decks:[{name:"기본 덱",cards:[...STARTER_DECK]}],activeDeck:0,freePacks:0,pity:0,tutorialDone:false,dailyDate:today(),weeklyDate:monday(),dailyBonus:false,dailyMissions:defaultDaily(),weeklyMissions:defaultWeekly(),dailyFirstWin:"",friendlyRewardedPairs:{},stats:{games:0,wins:0,losses:0,draws:0,summons:0,spells:0,uses:0},settings:{font:100,contrast:false,skip:false,shake:true,music:35,sfx:70}};
 }
 function loadProfile(){
  try{
@@ -39,7 +43,7 @@ function rotateMissions(){
 rotateMissions();
 
 let screen="home",game=null,gameMode="practice",modal="",selectedCard=-1,selectedAttacker=null,selectedMover=null,selectedMulligan=new Set(),difficulty="보통",aiBusy=false,clock=null,settled=false,turnStats={summons:0,spells:0,uses:0},filters={q:"",rarity:"전체",type:"전체",owned:"전체"},deckSearch="",deckDraft=null,packResults=null,tutorialStep=0,toastHandle=null;
-let online=false,roomSocket=null,roomCode="",onlineRole="",localSide=0;
+let online=false,roomSocket=null,roomCode="",onlineRole="",localSide=0,reconnectTimeout=null,reconnectDeadline=0,onlinePeerDisconnected=false;
 const app=$("#app");
 
 function toast(message){
@@ -226,39 +230,79 @@ function updateMissions(){
  }
 }
 function finishMatch(){
- if(settled||!game?.result)return;settled=true;
+ if(settled||!game?.result)return;
+ settled=true;
  const win=game.result.winner===localSide,draw=game.result.winner===null;
  const played=game.turn>=4&&(game.totalActions||0)>=4;
+ const stats=game.players?.[localSide]?.matchStats||turnStats;
+ turnStats={summons:stats.summons||0,spells:stats.spells||0,uses:stats.uses||0};
  let gold=0;
- if(played&&gameMode!=="friendly"){gold=20+(win?10:0);if(win&&profile.dailyFirstWin!==today()){gold+=20;profile.dailyFirstWin=today();}}
- if(played&&gameMode==="friendly")gold=20+(win?10:0);
- profile.gold+=gold;profile.stats.games++;
+ if(played&&gameMode==="practice")gold=5;
+ if(played&&gameMode==="friendly") {
+  const ids=game.playerIds||[];
+  const pair=ids.length===2?ids.slice().sort().join(":"):[profile.playerId,roomCode||"friend"].sort().join(":");
+  const last=profile.friendlyRewardedPairs?.[pair];
+  if(last!==today()) {
+   gold=20+(win?10:0);
+   profile.friendlyRewardedPairs=profile.friendlyRewardedPairs||{};
+   profile.friendlyRewardedPairs[pair]=today();
+  }
+ }
+ if(win&&played&&profile.dailyFirstWin!==today()&&gameMode==="friendly") {
+  gold+=20;
+  profile.dailyFirstWin=today();
+ }
+ profile.gold+=gold;
+ profile.stats.games++;
  if(win)profile.stats.wins++;else if(draw)profile.stats.draws++;else profile.stats.losses++;
- profile.stats.summons+=turnStats.summons;profile.stats.spells+=turnStats.spells;profile.stats.uses+=turnStats.uses;
- updateMissions();game.rewardGold=gold;save();clearInterval(clock);screen="match";render();
+ profile.stats.summons+=turnStats.summons;
+ profile.stats.spells+=turnStats.spells;
+ profile.stats.uses+=turnStats.uses;
+ updateMissions();game.rewardGold=gold;save();
+ clearInterval(clock);
+ if(reconnectTimeout){clearTimeout(reconnectTimeout);reconnectTimeout=null;}
+ screen="match";render();
 }
 function applyAction(side,action){
- if(!game||game.result)return;
- if(action.type==="mulligan")replaceCards(game,side,action.indexes||[]);
- if(action.type==="resource")chooseResource(game,action.choice);
- if(action.type==="play"){const c=game.players[side].hand[action.handIndex];const played=playCard(game,side,action.handIndex,action.row,action.index,action.target);if(played&&side===localSide&&c){if(c.type==="하수인")turnStats.summons++;else turnStats.spells++;turnStats.uses++;}}
- if(action.type==="attack")attack(game,side,action.attackerIid,action.target);
- if(action.type==="move")moveMinion(game,side,action.iid,action.toRow,action.toIndex);
- if(action.type==="end")endTurn(game,side);
- if(action.type==="surrender")surrender(game,side);
+ if(!game||game.result||!action||![0,1].includes(side))return false;
+ if(action.type==="mulligan") {
+  if(game.phase!=="mulligan"||game.mulliganDone[side])return false;
+  replaceCards(game,side,action.indexes||[]);
+ } else if(action.type==="surrender") {
+  surrender(game,side);
+ } else {
+  if(game.current!==side)return false;
+  if(action.type==="resource")chooseResource(game,action.choice);
+  if(action.type==="play")playCard(game,side,action.handIndex,action.row,action.index,action.target);
+  if(action.type==="attack")attack(game,side,action.attackerIid,action.target);
+  if(action.type==="move")moveMinion(game,side,action.iid,action.toRow,action.toIndex);
+  if(action.type==="end")endTurn(game,side);
+ }
  if(game.result)finishMatch();
+ return true;
 }
 function dispatch(action){
  if(!game)return;
- if(online&&onlineRole==="guest"){if(roomSocket?.readyState===WebSocket.OPEN)roomSocket.send(JSON.stringify({type:"action",payload:action}));return;}
- applyAction(localSide,action);
+ if(online&&onlinePeerDisconnected){toast("상대가 다시 연결될 때까지 기다려 주세요.");return;}
+ if(online&&onlineRole==="guest") {
+  if(roomSocket?.readyState===WebSocket.OPEN)roomSocket.send(JSON.stringify({type:"action",payload:action}));
+  else toast("서버 연결을 복구하고 있습니다.");
+  return;
+ }
+ const changed=applyAction(localSide,action);
+ if(!changed)return;
  if(online&&onlineRole==="host"&&roomSocket?.readyState===WebSocket.OPEN)roomSocket.send(JSON.stringify({type:"state",payload:game}));
  render();
  if(game.result){finishMatch();return;}
  maybeAi();
 }
 function startPractice(){
- clearInterval(clock);online=false;roomSocket?.close();roomSocket=null;localSide=0;settled=false;turnStats={summons:0,spells:0,uses:0};selectedCard=-1;selectedAttacker=null;selectedMover=null;selectedMulligan.clear();
+ clearInterval(clock);
+ online=false;onlinePeerDisconnected=false;reconnectDeadline=0;
+ if(reconnectTimeout){clearTimeout(reconnectTimeout);reconnectTimeout=null;}
+ try{roomSocket?.close();}catch{}
+ roomSocket=null;onlineRole="";localSide=0;gameMode="practice";settled=false;
+ turnStats={summons:0,spells:0,uses:0};selectedCard=-1;selectedAttacker=null;selectedMover=null;selectedMulligan.clear();
  const deck=profile.decks[profile.activeDeck]?.cards||STARTER_DECK;
  const errors=deckErrors(deck);if(errors.length){toast(errors[0]);screen="deck";render();return;}
  game=createMatch(deck,difficulty);prepareOpeningHands(game);screen="match";render();startClock();maybeAi();
@@ -270,9 +314,24 @@ function maybeAi(){
 function startClock(){
  clearInterval(clock);
  clock=setInterval(()=>{
-  if(!game||game.result||screen!=="match")return;
-  if(online){if(onlineRole==="host"&&game.phase==="action"){game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);if(game.turnSeconds===0){applyAction(game.current,{type:"end"});roomSocket?.send(JSON.stringify({type:"state",payload:game}));render();if(game.result)finishMatch();}else if(game.turnSeconds%5===0)roomSocket?.send(JSON.stringify({type:"clock",payload:{turnSeconds:game.turnSeconds}}));}return;}
-  if(game.current===localSide&&game.phase==="action"){game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);if(game.turnSeconds===0){dispatch({type:"end"});toast("시간 종료로 턴이 끝났습니다.");}else if(game.turnSeconds%5===0)render();}
+  if(!game||game.result||screen!=="match"||onlinePeerDisconnected)return;
+  if(online){
+   if(onlineRole==="host"&&game.phase==="action") {
+    game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);
+    if(game.turnSeconds===0) {
+     applyAction(game.current,{type:"end"});
+     roomSocket?.send(JSON.stringify({type:"state",payload:game}));
+     render();
+     if(game.result)finishMatch();
+    } else if(game.turnSeconds%5===0)roomSocket?.send(JSON.stringify({type:"clock",payload:{turnSeconds:game.turnSeconds}}));
+   }
+   return;
+  }
+  if(game.current===localSide&&game.phase==="action") {
+   game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);
+   if(game.turnSeconds===0){dispatch({type:"end"});toast("시간 종료로 턴이 끝났습니다.");}
+   else if(game.turnSeconds%5===0)render();
+  }
  },1000);
 }
 function spellTargetNeeded(card){
@@ -294,20 +353,105 @@ function friendModal(){
  openModal("친선 대전",'<div class="friend-actions"><div class="friend-box"><h3>새 초대 방 만들기</h3><p>초대 코드를 생성하고 친구에게 공유합니다.</p><button class="btn btn-primary" data-act="create-room">방 생성</button></div><div class="friend-box"><h3>초대 코드 입력</h3><input class="field" maxlength="6" placeholder="6자리 코드" data-room-code style="width:100%;text-transform:uppercase"><button class="btn" data-act="join-room" style="margin-top:8px">방 참가</button></div></div><div class="notice" style="margin-top:14px">친선 대전은 Cloudflare Worker 배포 후 작동합니다. 서버가 배포되지 않았다면 연습 대전을 이용해 주세요.</div>');
 }
 function randCode(){return Math.random().toString(36).slice(2,8).toUpperCase().replace(/[01ILO]/g,"X");}
-function connectRoom(code){
- roomCode=code;online=true;const proto=location.protocol==="https:"?"wss:":"ws:";
- roomSocket=new WebSocket(proto+"//"+location.host+"/api/rooms/"+code);
- roomSocket.onmessage=e=>{
-  let m;try{m=JSON.parse(e.data);}catch{return;}
-  if(m.type==="connected"){onlineRole=m.role;localSide=m.role==="host"?0:1;toast(m.role==="host"?"친선 방을 열었습니다.":"친선 방에 참가했습니다.");}
-  if(m.type==="peer-joined"&&onlineRole==="host"){settled=false;turnStats={summons:0,spells:0,uses:0};game=createMatch(profile.decks[profile.activeDeck].cards||STARTER_DECK);prepareOpeningHands(game,null);gameMode="friendly";screen="match";render();startClock();roomSocket.send(JSON.stringify({type:"state",payload:game}));}
-  if(m.type==="state"&&onlineRole==="guest"){game=m.payload;screen="match";render();if(game.result)finishMatch();}
-  if(m.type==="clock"&&onlineRole==="guest"&&game){game.turnSeconds=m.payload?.turnSeconds??game.turnSeconds;render();}
-  if(m.type==="action"&&onlineRole==="host"){applyAction(1,m.payload);roomSocket.send(JSON.stringify({type:"state",payload:game}));render();}
-  if(m.type==="peer-disconnected")toast("상대 연결이 끊어졌습니다. 60초 안에 재접속해야 합니다.");
- };
- roomSocket.onerror=()=>toast("친선 대전 서버에 연결할 수 없습니다. Worker 배포 상태를 확인하세요.");
+function validateFriendlyDeck(ids){
+ if(!Array.isArray(ids)||ids.length!==30)return [...STARTER_DECK];
+ const totals=counts(ids);let specialCount=0;
+ for(const [id,n] of Object.entries(totals)){
+  const card=CARD_BY_ID[id];if(!card)return [...STARTER_DECK];
+  const limit=card.rarity==="전설"?1:2;
+  if(n>limit)return [...STARTER_DECK];
+  if(card.special)specialCount+=n;
+ }
+ if(specialCount>5)return [...STARTER_DECK];
+ return [...ids];
 }
+function startFriendlyMatch(guestDeck,guestPlayerId){
+ const hostDeck=[...(profile.decks[profile.activeDeck]?.cards||STARTER_DECK)];
+ const secondDeck=validateFriendlyDeck(guestDeck);
+ settled=false;gameMode="friendly";aiBusy=false;
+ turnStats={summons:0,spells:0,uses:0};
+ selectedCard=-1;selectedAttacker=null;selectedMover=null;selectedMulligan.clear();
+ game=createMatch(hostDeck,"보통",secondDeck);
+ game.playerIds=[profile.playerId,guestPlayerId||"guest"];
+ prepareOpeningHands(game,null);
+ screen="match";modal="";render();startClock();
+ roomSocket?.send(JSON.stringify({type:"state",payload:game}));
+}
+function markPeerReconnected(){
+ onlinePeerDisconnected=false;reconnectDeadline=0;
+ if(reconnectTimeout){clearTimeout(reconnectTimeout);reconnectTimeout=null;}
+ toast("친선 대전 연결이 복구되었습니다.");
+}
+function scheduleRoomReconnect(){
+ if(!online||!roomCode||reconnectTimeout)return;
+ if(!reconnectDeadline)reconnectDeadline=Date.now()+60000;
+ if(Date.now()>=reconnectDeadline)return;
+ reconnectTimeout=setTimeout(()=>{
+  reconnectTimeout=null;
+  if(!online||!roomCode||roomSocket?.readyState===WebSocket.OPEN)return;
+  connectRoom(roomCode,true);
+ },1800);
+}
+function connectRoom(code,retry=false){
+ roomCode=code;online=true;onlinePeerDisconnected=retry||onlinePeerDisconnected;
+ const proto=location.protocol==="https:"?"wss:":"ws:";
+ const roleKey="project4.room.role."+code;
+ const requestedRole=localStorage.getItem(roleKey)||"";
+ const query=requestedRole?"?role="+encodeURIComponent(requestedRole):"";
+ const socket=new WebSocket(proto+"//"+location.host+"/api/rooms/"+code+query);
+ roomSocket=socket;
+ socket.onmessage=e=>{
+  let m;try{m=JSON.parse(e.data);}catch{return;}
+  if(m.type==="connected"){
+   onlineRole=m.role;localSide=m.role==="host"?0:1;
+   localStorage.setItem(roleKey,m.role);
+   if(m.role==="guest"&&!m.restored) {
+    const guestDeck=validateFriendlyDeck(profile.decks[profile.activeDeck]?.cards||STARTER_DECK);
+    socket.send(JSON.stringify({type:"deck",payload:{deckIds:guestDeck,playerId:profile.playerId}}));
+   }
+   toast(m.role==="host"?"친선 방에 연결되었습니다.":"친선 방에 참가했습니다.");
+  }
+  if(m.type==="peer-joined"&&onlineRole==="host")toast("상대 덱을 확인하고 있습니다.");
+  if(m.type==="guest-deck"&&onlineRole==="host"&&!game) {
+   const data=m.payload||{};
+   startFriendlyMatch(data.deckIds,data.playerId);
+  }
+  if(m.type==="state") {
+   game=m.payload;gameMode="friendly";localSide=onlineRole==="host"?0:1;
+   screen="match";modal="";settled=false;render();startClock();
+   if(game.result)finishMatch();
+   else if(onlineRole==="host")socket.send(JSON.stringify({type:"state",payload:game}));
+  }
+  if(m.type==="action"&&onlineRole==="host"&&game&&!game.result) {
+   if(applyAction(1,m.payload)) {
+    socket.send(JSON.stringify({type:"state",payload:game}));
+    render();
+   }
+  }
+  if(m.type==="clock"&&onlineRole==="guest"&&game) {
+   game.turnSeconds=m.payload?.turnSeconds??game.turnSeconds;render();
+  }
+  if(m.type==="peer-disconnected") {
+   onlinePeerDisconnected=true;
+   reconnectDeadline=m.deadline||Date.now()+60000;
+   toast("상대 연결이 끊겼습니다. 60초 안에 재접속하지 않으면 대전이 종료됩니다.");
+  }
+  if(m.type==="peer-reconnected")markPeerReconnected();
+  if(m.type==="reconnect-timeout"&&game&&!game.result) {
+   onlinePeerDisconnected=false;
+   game.result={winner:localSide,draw:false,reason:"상대가 60초 안에 재접속하지 않았습니다."};
+   game.phase="result";finishMatch();
+  }
+ };
+ socket.onerror=()=>toast("친선 대전 서버 연결을 확인하고 있습니다.");
+ socket.onclose=()=>{
+  if(!online||roomSocket!==socket)return;
+  onlinePeerDisconnected=true;
+  if(!reconnectDeadline)reconnectDeadline=Date.now()+60000;
+  scheduleRoomReconnect();
+ };
+}
+
 app.addEventListener("click",e=>{
  const nav=e.target.closest("[data-nav]");
  if(nav){screen=nav.dataset.nav;selectedCard=-1;selectedAttacker=null;selectedMover=null;deckDraft=null;render();return;}
@@ -319,8 +463,8 @@ app.addEventListener("click",e=>{
  if(act==="start-easy"){difficulty="쉬움";closeModal();startPractice();return;}
  if(act==="start-normal"){difficulty="보통";closeModal();startPractice();return;}
  if(act==="friend"){friendModal();return;}
- if(act==="create-room"){const code=randCode();closeModal();online=true;localSide=0;gameMode="friendly";settled=false;turnStats={summons:0,spells:0,uses:0};game=null;screen="home";connectRoom(code);openModal("초대 코드",'<div class="code-display">'+code+'</div><p class="subtle">친구가 참가할 때까지 기다립니다. 참가하면 양쪽 모두 멀리건을 진행합니다.</p>','<button class="btn btn-primary" data-act="close-modal">확인</button>');return;}
- if(act==="join-room"){const code=$("[data-room-code]")?.value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code||"")){toast("6자리 코드를 입력하세요.");return;}closeModal();gameMode="friendly";online=true;connectRoom(code);return;}
+ if(act==="create-room"){const code=randCode();closeModal();online=true;onlineRole="";onlinePeerDisconnected=false;reconnectDeadline=0;localSide=0;gameMode="friendly";settled=false;game=null;screen="home";connectRoom(code);openModal("초대 코드",'<div class="code-display">'+code+'</div><p class="subtle">친구에게 코드를 전달하세요. 친구가 참가하면 양쪽 덱으로 대전을 시작합니다.</p>','<button class="btn btn-primary" data-act="close-modal">확인</button>');return;}
+ if(act==="join-room"){const code=$("[data-room-code]")?.value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code||"")){toast("6자리 코드를 입력하세요.");return;}closeModal();gameMode="friendly";online=true;onlinePeerDisconnected=false;reconnectDeadline=0;connectRoom(code);return;}
  if(act==="detail"){cardDetail(button.dataset.id);return;}
  if(act==="craft"){const id=button.dataset.id;closeModal();buyCraft(id);return;}
  if(act==="deck-add"){const id=button.dataset.id,c=CARD_BY_ID[id],n=deckDraft.filter(x=>x===id).length,limit=c.rarity==="전설"?1:2;if(deckDraft.length>=30||n>=limit||n>=(profile.collection[id]||0)){toast("카드 복사 제한 또는 보유 수량을 초과합니다.");return;}if(c.special&&deckDraft.filter(x=>CARD_BY_ID[x].special).length>=5){toast("친구 특수 전설은 전체 최대 5장입니다.");return;}deckDraft.push(id);render();return;}
