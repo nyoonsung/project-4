@@ -123,8 +123,8 @@ function damageHero(state,side,amount) {
 function resolveDamageTriggers(state,targetSide,target,actual,sourceSide,options={}) {
   if(actual<=0)return;
   const targetPos=positionOf(state.players[targetSide],target.iid);
-  if((target.effect==="friend_L01"||target.effect==="L01")&&target.hp>0&&target.hp<=3&&!target.turnFlags.awakened) {
-    target.turnFlags.awakened=true;
+  if((target.effect==="friend_L01"||target.effect==="L01")&&target.hp>0&&target.hp<=3&&!target.awakenedOnce) {
+    target.awakenedOnce=true;
     transform(target,"각성의 병문",4,5,target.effect,state);
     const pos=positionOf(state.players[targetSide],target.iid);
     if(pos)roarBuff(state,targetSide,target,pos.row);
@@ -313,7 +313,7 @@ function summonEffect(state,side,u,row) {
     case "R12": case "summon_rain": for(const t of enemies.filter(x=>row==="rear"||x.row==="front")){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}break;
     case "R15": case "repair_ally": {const t=randomAlly();if(t){healUnit(state,side,t,3);buffAttack(t,1,state,u.name);}break;}
     case "two_minions_buff": break;
-    case "reserve_bonus": if(p.previousChoice==="reserve"){draw();u.shield=true;}break;
+    case "reserve_bonus": if(p.choice==="reserve"){draw();u.shield=true;}break;
     case "summon_move_ally": {const t=randomAlly();if(t){const slots=["front","rear"].flatMap(r=>p.board[r].map((unit,index)=>unit?null:{row:r,index}).filter(Boolean));const destination=rand(slots);if(destination)moveMinion(state,side,t.iid,destination.row,destination.index,true);}break;}
     case "spell_count_ping": {const count=Math.min(3,p.spellsThisTurn);for(let n=0;n<count;n++){const t=rand(enemyUnits(state,side));if(t){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}}break;}
     case "R18": case "taunt_reflect2": u.taunt=true;break;
@@ -547,17 +547,18 @@ export function attack(state,side,attackerIid,targetRef) {
   if(!legal.some(t=>t.kind===targetRef.kind&&(t.kind==="hero"||t.iid===targetRef.iid)))return false;
   if(targetRef.kind==="hero") {
     if(a.effect==="charge_minion"&&a.summonedTurn===state.turn)return false;
-    damageHero(state,1-side,effectiveAttack(state,side,a));a.attackedTurn=state.turn;
+    damageHero(state,1-side,effectiveAttack(state,side,a));a.attackedTurn=state.turn;if(a.effect==="L15"||a.effect==="friend_L15")a.shield=true;
   } else {
     const target=findUnit(state,1-side,targetRef.iid);if(!target)return false;
     const atkA=effectiveAttack(state,side,a),atkB=effectiveAttack(state,1-side,target.unit);
+    if(a.effect==="L15"||a.effect==="friend_L15")a.shield=true;
     damageUnit(state,1-side,target.unit,atkA,side,{sourceIid:a.iid,deferTriggers:true,combat:true});
     damageUnit(state,side,a,atkB,1-side,{sourceIid:target.unit.iid,deferTriggers:true,combat:true});
     a.attackedTurn=state.turn;
     if(a.stealth)a.stealth=false;
     // Both combat damage packets are applied before either damage-trigger effect resolves.
-    resolveDamageTriggers(state,side,a,a.lastDamageDealt??0,1-side,{sourceIid:target.unit.iid});
-    resolveDamageTriggers(state,1-side,target.unit,target.unit.lastDamageDealt??0,side,{sourceIid:a.iid});
+    resolveDamageTriggers(state,side,a,a.lastDamageDealt??0,1-side,{sourceIid:target.unit.iid,combat:true});
+    resolveDamageTriggers(state,1-side,target.unit,target.unit.lastDamageDealt??0,side,{sourceIid:a.iid,combat:true});
     if(target.unit.hp<=0&&["L12","friend_L12"].includes(a.effect)&&found.row==="front"&&!a.turnFlags.extraAttack) {
       a.turnFlags.extraAttack=true;a.attackedTurn=0;
     }
@@ -578,9 +579,9 @@ export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
   if(!forced)p.moved=true;
   if(u.effect==="C10"||u.effect==="move_hp"){if(!u.turnFlags.firstMove){u.turnFlags.firstMove=true;buffHealth(u,1);}}
   if(u.effect==="root_ambush"&&f.row==="rear"&&toRow==="front")buffAttack(u,1,state,u.name);
-  if(u.effect==="front_hp"){if(f.row==="front"&&toRow==="rear"){u.maxHp=Math.max(1,u.maxHp-1);u.hp=Math.min(u.hp,u.maxHp);}else if(f.row==="rear"&&toRow==="front"){u.maxHp++;u.hp++;}}
+  if(u.effect==="front_hp"){if(f.row==="front"&&toRow==="rear"){u.maxHp=Math.max(1,u.maxHp-1);u.hp=Math.max(0,u.hp-1);}else if(f.row==="rear"&&toRow==="front"){u.maxHp++;u.hp++;}}
   if(u.effect==="C27"||u.effect==="move_heal_front"){const t=rand(p.board.front.filter(Boolean));if(t)healUnit(state,side,t,1);}
-  if(u.effect==="R02"||u.effect==="move_ping"){const e=rand(enemyUnits(state,side));if(e){const target=findUnit(state,1-side,e.iid);if(target)damageUnit(state,1-side,target.unit,1,side);}}
+  if((u.effect==="R02"||u.effect==="move_ping")&&!u.turnFlags.movePing){u.turnFlags.movePing=true;const e=rand(enemyUnits(state,side));if(e){const target=findUnit(state,1-side,e.iid);if(target)damageUnit(state,1-side,target.unit,1,side);}}
   if(toRow==="front") {
     const commander=ownUnits(state,side).find(unit=>unit.iid!==u.iid&&(unit.effect==="front_reposition"||unit.effect==="E01")&&!unit.turnFlags.reposition);
     if(commander){commander.turnFlags.reposition=true;buffAttack(u,2,state,commander.name);}
