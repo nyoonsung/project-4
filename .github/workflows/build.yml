@@ -16,4 +16,6 @@ jobs:
       - run: node --check src/main.js
       - run: node --check src/cards.js
       - run: node --check src/engine.js
+      - run: node --check worker.js
+      - run: npm test
       - run: npm run build
