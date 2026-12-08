@@ -269,8 +269,9 @@ for (let n = 0; n < 40; n++) {
   replaceCards(state, 1, []);
   state.human = 2; // Run the legal-action AI for both seats to stress the rules engine.
   let turns = 0;
-  while (!state.result && turns++ < 40) {
+  while (!state.result && turns < 40) {
     runAiTurn(state);
+    turns++;
     for (const player of state.players) {
       assert.ok(Number.isFinite(player.heroHp), "영웅 체력은 유효한 숫자여야 합니다.");
       assert.ok(Number.isFinite(player.mana) && player.mana >= 0, "자원은 음수나 NaN이 되면 안 됩니다.");
