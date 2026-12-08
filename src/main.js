@@ -236,7 +236,7 @@ function applyAction(side,action){
  if(!game||game.result)return;
  if(action.type==="mulligan")replaceCards(game,side,action.indexes||[]);
  if(action.type==="resource")chooseResource(game,action.choice);
- if(action.type==="play"){const c=game.players[side].hand[action.handIndex];if(c){if(c.type==="하수인")turnStats.summons++;else turnStats.spells++;turnStats.uses++;}playCard(game,side,action.handIndex,action.row,action.index,action.target);}
+ if(action.type==="play"){const c=game.players[side].hand[action.handIndex];const played=playCard(game,side,action.handIndex,action.row,action.index,action.target);if(played&&side===localSide&&c){if(c.type==="하수인")turnStats.summons++;else turnStats.spells++;turnStats.uses++;}}
  if(action.type==="attack")attack(game,side,action.attackerIid,action.target);
  if(action.type==="move")moveMinion(game,side,action.iid,action.toRow,action.toIndex);
  if(action.type==="end")endTurn(game,side);
@@ -266,6 +266,7 @@ function startClock(){
  clearInterval(clock);
  clock=setInterval(()=>{
   if(!game||game.result||screen!=="match")return;
+  if(online){if(onlineRole==="host"&&game.phase==="action"){game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);if(game.turnSeconds===0){applyAction(game.current,{type:"end"});roomSocket?.send(JSON.stringify({type:"state",payload:game}));render();if(game.result)finishMatch();}else if(game.turnSeconds%5===0)roomSocket?.send(JSON.stringify({type:"clock",payload:{turnSeconds:game.turnSeconds}}));}return;}
   if(game.current===localSide&&game.phase==="action"){game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);if(game.turnSeconds===0){dispatch({type:"end"});toast("시간 종료로 턴이 끝났습니다.");}else if(game.turnSeconds%5===0)render();}
  },1000);
 }
@@ -295,7 +296,7 @@ function connectRoom(code){
   let m;try{m=JSON.parse(e.data);}catch{return;}
   if(m.type==="connected"){onlineRole=m.role;localSide=m.role==="host"?0:1;toast(m.role==="host"?"친선 방을 열었습니다.":"친선 방에 참가했습니다.");}
   if(m.type==="peer-joined"&&onlineRole==="host")roomSocket.send(JSON.stringify({type:"state",payload:game}));
-  if(m.type==="state"&&onlineRole==="guest"){game=m.payload;screen="match";render();}
+  if(m.type==="state"&&onlineRole==="guest"){game=m.payload;screen="match";render();if(game.result)finishMatch();}
   if(m.type==="clock"&&onlineRole==="guest"&&game){game.turnSeconds=m.payload?.turnSeconds??game.turnSeconds;render();}
   if(m.type==="action"&&onlineRole==="host"){applyAction(1,m.payload);roomSocket.send(JSON.stringify({type:"state",payload:game}));render();}
   if(m.type==="peer-disconnected")toast("상대 연결이 끊어졌습니다. 60초 안에 재접속해야 합니다.");
