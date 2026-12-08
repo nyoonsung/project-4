@@ -378,7 +378,7 @@ function startTurn(state,side) {
   log(state,`${p.name} ${p.turnsTaken}번째 턴 — 자원 운용을 선택하세요.`);
 }
 export function chooseResource(state,choice) {
-  if(state.phase!=="resource")return false;
+  if(state.phase!=="resource"||!["stable","burst","reserve"].includes(choice))return false;
   const p=state.players[state.current];
   if(choice==="reserve"&&p.mana<1)return false;
   p.previousChoice=p.lastChoice??null;
