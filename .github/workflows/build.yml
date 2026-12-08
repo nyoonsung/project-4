@@ -13,4 +13,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: node --check src/main.js
+      - run: node --check src/cards.js
+      - run: node --check src/engine.js
       - run: npm run build
