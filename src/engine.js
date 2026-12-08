@@ -305,7 +305,7 @@ function summonEffect(state,side,u,row) {
     case "R03": case "copy_ally_attack": {const t=randomAlly();if(t)buffAttack(u,t.atk-u.atk,state,u.name);break;}
     case "R04": case "rune_pouch": p.mana++;p.tempMana++;notifyManaGain(state,side,1);if(p.choice==="burst")draw();break;
     case "R07": case "reveal_spell_discount": {const t=p.hand.find(c=>c.type==="주문");if(t){log(state,`주문 공개: ${t.name}`);t.cost=Math.max(0,t.cost-1);}break;}
-    case "R08": case "neighbor_charge": for(const t of allies.filter(x=>Math.abs((positionOf(p,x.iid)?.index??9)-(positionOf(p,u.iid)?.index??0))===1))t.charge=true;break;
+    case "R08": case "neighbor_charge": for(const t of allies.filter(x=>{const pos=positionOf(p,x.iid),here=positionOf(p,u.iid);return pos&&here&&pos.row===here.row&&Math.abs(pos.index-here.index)===1;}))t.charge=true;break;
     case "R09": case "stealth_rear": if(row==="rear")u.stealth=true;break;
     case "R11": case "taunt_rear_heal": u.taunt=true;break;
     case "R12": case "summon_rain": for(const t of enemies.filter(x=>row==="rear"||x.row==="front")){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}break;
@@ -462,7 +462,7 @@ function applySpell(state,side,card,target) {
     case "heal_front_all2": healAll(p.board.front.filter(Boolean),2);break;
     case "aoe1_or2": for(const t of enemies){const x=findUnit(state,e,t.iid);if(x)damageUnit(state,e,x.unit,p.board.rear.filter(Boolean).length>=2?2:1,side);}break;
     case "draw2_mana_minus1": draw(2);p.mana=Math.max(0,p.mana-1);break;
-    case "ramen": case "heal2": if(u&&f&&f.side===side){healUnit(state,side,u,2);if(own.some(x=>x.effect==="friend_L10"&&x.row==="rear"))draw(1);}break;
+    case "ramen": if(u&&f&&f.side===side)healUnit(state,side,u,2);break;
     case "notes": draw(1);break;
     case "mana1": p.mana++;p.tempMana++;notifyManaGain(state,side,1);break;
     default: draw(1);break;
