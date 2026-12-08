@@ -228,12 +228,14 @@ function cleanupDeaths(state,activeSide) {
         if(u.effect==="S14"||u.effect==="death_hero1") damageHero(state,1-side,1);
         if(u.effect==="C13"||u.effect==="death_spore") spawn(state,side,"spore",row);
         if(u.killedBy) {
-          const killer=findUnit(state,u.killedBy.side,u.killedBy.iid);
-          if(killer&&killer.unit.hp>0) {
-            if(killer.unit.effect==="kill_heal2")healUnit(state,u.killedBy.side,killer.unit,2);
-            if(killer.unit.effect==="hydra_kill") {
-              const target=rand(enemyUnits(state,u.killedBy.side));
-              if(target){const victim=findUnit(state,1-u.killedBy.side,target.iid);if(victim)damageUnit(state,1-u.killedBy.side,victim.unit,2,u.killedBy.side,{sourceIid:killer.unit.iid});}
+          const killerSide=u.killedBy.side;
+          const killer=findUnit(state,killerSide,u.killedBy.iid)?.unit
+            || state.players[killerSide].graveyard.find(dead=>dead.iid===u.killedBy.iid);
+          if(killer) {
+            if(killer.effect==="kill_heal2"&&killer.hp>0)healUnit(state,killerSide,killer,2);
+            if(killer.effect==="hydra_kill") {
+              const target=rand(enemyUnits(state,killerSide));
+              if(target){const victim=findUnit(state,1-killerSide,target.iid);if(victim)damageUnit(state,1-killerSide,victim.unit,2,killerSide,{sourceIid:killer.iid});}
             }
           }
         }
@@ -511,7 +513,7 @@ export function legalTargets(state,side,attackerIid) {
   const front=allowed.filter(x=>x.row==="front");
   if(!effectiveRanged(state,side,a)&&a.effect!=="rear_strike_front"&&front.length)allowed=front;
   
-  if(!allowed.length&&enemy.length===0)return [{kind:"hero",side:1-side}];
+  if(!allowed.length&&enemy.length===0)return a.effect==="charge_minion"&&a.summonedTurn===state.turn?[]:[{kind:"hero",side:1-side}];
   return allowed.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
 }
 export function attack(state,side,attackerIid,targetRef) {
