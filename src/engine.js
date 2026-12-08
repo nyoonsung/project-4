@@ -425,7 +425,7 @@ function applySpell(state,side,card,target) {
   }
   cleanupDeaths(state,side);
 }
-function effectiveAttack(state,side,unit) {
+export function effectiveAttack(state,side,unit) {
   let attack=unit.atk;
   const p=state.players[side],pos=positionOf(p,unit.iid);
   if(unit.effect==="full_hp_attack"&&unit.hp>=unit.maxHp)attack++;
@@ -441,14 +441,21 @@ function effectiveAttack(state,side,unit) {
   }
   return attack;
 }
+function effectiveRanged(state,side,unit) {
+  const pos=positionOf(state.players[side],unit.iid);
+  if(unit.ranged)return true;
+  if(!pos)return false;
+  return (unit.effect==="ranged_if_rear"||unit.effect==="friend_L12")&&pos.row==="rear";
+}
 function effectiveTaunt(state,side,unit) {
   const p=state.players[side],pos=positionOf(p,unit.iid);
   if(unit.taunt)return true;
   if(!pos)return false;
-  if(unit.effect==="taunt_shield_behind"&&pos.row==="front")return true;
-  if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="front")return true;
-  
-  if(pos.row==="front"&&(p.board.rear[pos.index]?.effect==="friend_L13"||p.board.rear[pos.index]?.effect==="double_gate"))return true;
+  if(pos.row==="front"&&["starter_wall","taunt_front","taunt_shield_behind","double_gate","friend_L13"].includes(unit.effect))return true;
+  if(pos.row==="front") {
+    const support=p.board.rear[pos.index];
+    if(support&&(support.effect==="double_gate"||support.effect==="friend_L13"))return true;
+  }
   return false;
 }
 export function legalTargets(state,side,attackerIid) {
@@ -458,13 +465,13 @@ export function legalTargets(state,side,attackerIid) {
   if(a.summonedTurn===state.turn&&!a.charge)return [];
   if(a.cannotAttackTurn===state.turn)return [];
   if(a.movedTurn===state.turn||a.attackedTurn===state.turn)return [];
-  if(found.row==="rear"&&!a.ranged)return [];
+  if(found.row==="rear"&&!effectiveRanged(state,side,a))return [];
   const taunts=enemy.filter(x=>effectiveTaunt(state,1-side,x)&&!x.stealth);
   if(taunts.length)return taunts.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
   let allowed=enemy.filter(x=>!x.stealth);
   const front=allowed.filter(x=>x.row==="front");
-  if(!a.ranged&&a.effect!=="rear_strike_front"&&front.length)allowed=front;
-  if(a.ranged&& !a.tags?.includes("모든열") && !a.canAttackHero) { /* ranged can target either row */ }
+  if(!effectiveRanged(state,side,a)&&a.effect!=="rear_strike_front"&&front.length)allowed=front;
+  
   if(!allowed.length&&enemy.length===0)return [{kind:"hero",side:1-side}];
   return allowed.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
 }
