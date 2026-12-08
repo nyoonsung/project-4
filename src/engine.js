@@ -109,7 +109,7 @@ function healUnit(state,side,unit,amount) {
   if(gained>0) {
     log(state,`${unit.name} 체력 ${gained} 회복`);
     const p=state.players[side];
-    for(const u of ownUnits(state,side)) if(u.effect==="C06"&& !u.turnFlags.healTrigger) {u.maxHp++;u.hp++;u.turnFlags.healTrigger=true;}
+    for(const u of ownUnits(state,side)) if((u.effect==="C06"||u.effect==="heal_trigger_hp")&& !u.turnFlags.healTrigger) {u.maxHp++;u.hp++;u.turnFlags.healTrigger=true;}
   }
 }
 function damageHero(state,side,amount) {
@@ -123,7 +123,7 @@ function damageUnit(state, targetSide, target, amount, sourceSide, options={}) {
     target.shield=false; log(state,`${target.name} 보호막이 피해를 막았습니다.`); return false;
   }
   let reduce=target.damageReduction||0;
-  if((target.effect==="front_reduce"||target.effect==="starter_wall")&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  if(target.effect==="front_reduce"&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
   if((target.effect==="friend_L08"||target.effect==="L08")&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
   const targetPos=positionOf(state.players[targetSide],target.iid);
   if(targetPos&&targetPos.row==="front"&&state.players[targetSide].board.front.some((ally,index)=>ally&&ally.iid!==target.iid&&ally.effect==="adjacent_reduce"&&Math.abs(index-targetPos.index)===1))reduce=Math.max(reduce,1);
