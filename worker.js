@@ -86,8 +86,9 @@ export class GameRoom {
     const peers=this.ctx.getWebSockets().filter(peer=>peer!==socket);
     if(payload.type==="deck"&&role==="guest") {
       const host=peers.find(peer=>peer.deserializeAttachment()?.role==="host");
-      if(host&&Array.isArray(payload.payload)) {
-        try { host.send(JSON.stringify({type:"guest-deck",payload:payload.payload,at:Date.now()})); } catch {}
+      const deck=Array.isArray(payload.payload)?{deckIds:payload.payload}:payload.payload;
+      if(host&&Array.isArray(deck?.deckIds)) {
+        try { host.send(JSON.stringify({type:"guest-deck",payload:{deckIds:deck.deckIds,playerId:String(deck.playerId||"guest")},at:Date.now()})); } catch {}
       }
       return;
     }
