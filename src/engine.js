@@ -35,17 +35,18 @@ export function createMatch(deckIds = STARTER_DECK, difficulty = "보통") {
   };
 }
 
-export function prepareOpeningHands(state) {
+export function prepareOpeningHands(state, aiSide=1) {
   state.players.forEach((p,side) => {
     const count = side === state.first ? 3 : 4;
     for (let i=0;i<count;i++) drawCard(state,side,{opening:true});
   });
-  // AI mulligan: return expensive cards, then redraw the same count.
-  const ai = 1;
-  const aiPlayer = state.players[ai];
-  const toss = aiPlayer.hand.map((c,i)=>({c,i})).filter(x=>x.c.cost>=4).map(x=>x.i);
-  replaceCards(state,ai,toss);
-  state.mulliganDone[ai] = true;
+  if (aiSide !== null) {
+    // Practice opponent mulligan: replace expensive opening cards.
+    const aiPlayer = state.players[aiSide];
+    const toss = aiPlayer.hand.map((c,i)=>({c,i})).filter(x=>x.c.cost>=4).map(x=>x.i);
+    replaceCards(state,aiSide,toss);
+    state.mulliganDone[aiSide] = true;
+  }
   state.phase = "mulligan";
   state.log.push(`${state.players[0].hand.length}장의 시작 손패를 받았습니다. 교체할 카드를 고르세요.`);
   return state;
