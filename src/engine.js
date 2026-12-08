@@ -19,7 +19,8 @@ export function createMatch(deckIds = STARTER_DECK, difficulty = "보통") {
       deck, hand:[], graveyard:[], board:{front:[null,null,null],rear:[null,null,null]},
       fatigue:0, turnsTaken:0, moved:false, summonedThisTurn:0, spellsThisTurn:0,
       choice:null, pendingPenalty:false, pendingBonus:false, pendingDebt:0,
-      nextSpellDiscount:0, spellDiscountExpires:false, extraManaCap:false,
+      nextSpellDiscount:0, spellDiscountMinOne:false, spellDiscountExpires:false, extraManaCap:false,
+      matchStats:{summons:0,spells:0,uses:0},
       firstWinless:false
     };
   });
@@ -413,12 +414,16 @@ export function playCard(state,side,handIndex,row,index,target=null) {
   if(card.type==="주문"&&target?.kind==="hero"&&(target.side===side||(card.effect==="damage3_restricted"&&!p.board.rear.some(Boolean))))return false;
   p.mana-=cost;
   p.hand.splice(handIndex,1);state.totalActions++;
+  p.matchStats=p.matchStats||{summons:0,spells:0,uses:0};
+  p.matchStats.uses++;
   if(card.type==="하수인") {
+    p.matchStats.summons++;
     const u=makeMinion(card,state.turn);setUnit(p,row,index,u);p.summonedThisTurn++;
     log(state,`${card.name} 소환 (${rowName(row)})`);
     if(card.special&&card.quote)log(state,`“${card.quote}”`);
     summonEffect(state,side,u,row);
   } else {
+    p.matchStats.spells++;
     log(state,`${card.name} 사용`);
     applySpell(state,side,card,target);
   }
