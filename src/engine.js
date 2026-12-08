@@ -57,7 +57,7 @@ export function replaceCards(state, side, indexes) {
   const returning=unique.map(i=>p.hand.splice(i,1)[0]);
   p.deck=shuffle([...p.deck,...returning]);
   for(let i=0;i<returning.length;i++) drawCard(state,side,{opening:true});
-  if (side===state.human) state.mulliganDone[side]=true;
+  state.mulliganDone[side]=true;
   if (state.mulliganDone.every(Boolean)) beginMatchTurn(state);
   return state;
 }
@@ -97,7 +97,7 @@ function ownUnits(state,side) { return allUnits(state,side); }
 function enemyUnits(state,side) { return allUnits(state,1-side); }
 export function findUnit(state,side,iid) {
   const p=state.players[side], pos=positionOf(p,iid);
-  return pos ? {unit:p.board[pos.row][pos.index],...pos} : null;
+  return pos ? {unit:p.board[pos.row][pos.index],side,row:pos.row,index:pos.index} : null;
 }
 function firstEmpty(p,row) { return p.board[row].findIndex(x=>!x); }
 function setUnit(p,row,index,unit) { p.board[row][index]=unit; }
@@ -488,7 +488,6 @@ function endTurnEffects(state,side) {
 export function endTurn(state,side) {
   if(state.phase!=="action"||state.current!==side)return false;
   endTurnEffects(state,side);checkGameOver(state);if(state.result)return true;
-  state.players[side].turnsTaken++;
   state.current=1-side;state.turn++;
   startTurn(state,state.current);
   return true;
