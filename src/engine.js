@@ -253,9 +253,9 @@ function summonEffect(state,side,u,row) {
     case "C31": case "ranged_ping_rear": u.ranged=true; {const t=rand(enemies.filter(x=>x.row==="rear"));if(t){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}}break;
     case "next_max_mana": p.extraManaCap=true;break;
     case "heal_all_rear": for(const t of ownUnits(state,side).filter(x=>x.row==="rear"))healUnit(state,side,t,1);break;
-    case "C33": case "taunt_shield_behind": if(row==="front")u.taunt=true;break;
+    case "C33": case "taunt_shield_behind": break;
     case "C35": case "summon_front2": {const front=enemies.filter(x=>x.row==="front");if(front.length>=2){const t=rand(front);const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}break;}
-    case "R01": case "double_gate": if(row==="front")u.taunt=true;else{const ahead=p.board.front[0];if(ahead)ahead.taunt=true;}break;
+    case "R01": case "double_gate": break;
     case "R03": case "copy_ally_attack": {const t=randomAlly();if(t)u.atk=t.atk;break;}
     case "R04": case "rune_pouch": p.mana++;p.tempMana++;notifyManaGain(state,side,1);if(p.choice==="burst")draw();break;
     case "R07": case "reveal_spell_discount": {const t=p.hand.find(c=>c.type==="주문");if(t){log(state,`주문 공개: ${t.name}`);t.cost=Math.max(0,t.cost-1);}break;}
@@ -428,18 +428,22 @@ function effectiveAttack(state,side,unit) {
   let attack=unit.atk;
   const p=state.players[side],pos=positionOf(p,unit.iid);
   if(unit.effect==="full_hp_attack"&&unit.hp>=unit.maxHp)attack++;
-  if(unit.effect==="rear_ahead_attack"&&pos?.row==="rear"&&p.board.front[pos.index])attack++;
   if(unit.effect==="two_minions_buff"&&p.summonedThisTurn>=2)attack+=2;
   for(const aura of ownUnits(state,side)) {
     const auraPos=positionOf(p,aura.iid);
-    if(aura.effect!=="friend_L11"||!auraPos)continue;
-    if(auraPos.row==="front"&&pos?.row==="front"&&Math.abs(auraPos.index-pos.index)===1)attack++;
-    if(auraPos.row==="rear"&&pos?.row==="front"&&auraPos.index===pos.index)attack+=2;
+    if(!auraPos)continue;
+    if(aura.effect==="rear_ahead_attack"&&auraPos.row==="rear"&&pos?.row==="front"&&auraPos.index===pos.index)attack++;
+    if(aura.effect==="friend_L11") {
+      if(auraPos.row==="front"&&pos?.row==="front"&&Math.abs(auraPos.index-pos.index)===1)attack++;
+      if(auraPos.row==="rear"&&pos?.row==="front"&&auraPos.index===pos.index)attack+=2;
+    }
   }
   return attack;
 }
 function effectiveTaunt(state,side,unit) {
   if(unit.taunt)return true;
+  if(unit.effect==="taunt_shield_behind"&&pos?.row==="front")return true;
+  if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos?.row==="front")return true;
   const p=state.players[side],pos=positionOf(p,unit.iid);
   if(!pos)return false;
   if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="rear"&&p.board.front[pos.index])return true;
