@@ -572,7 +572,8 @@ export function runAiTurn(state) {
   if(state.result)return state;
   // Play legal cards from lowest cost upward. The simple difficulty skips target optimization.
   let plays=0;
-  while(plays++<12&&!state.result) {
+  const maxPlays=difficulty==="쉬움"?2:12;
+  while(plays++<maxPlays&&!state.result) {
     const options=p.hand.map((c,i)=>({c,i})).filter(x=>p.mana>=x.c.cost).sort((a,b)=>a.c.cost-b.c.cost);
     const candidate=options.find(x=>x.c.type==="하수인"&& (firstEmpty(p,"front")>=0||firstEmpty(p,"rear")>=0))
       || options.find(x=>x.c.type==="주문");
