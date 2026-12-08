@@ -1,6 +1,6 @@
 import "../styles.css";
 import { CARDS, CARD_BY_ID, STARTER_DECK, PACK_CARDS, RARITIES, RARITY_DUST, RARITY_COST, TOKEN_CARDS } from "./cards.js";
-import { createMatch, prepareOpeningHands, replaceCards, chooseResource, playCard, attack, legalTargets, moveMinion, endTurn, surrender, runAiTurn, allUnits, findUnit } from "./engine.js";
+import { createMatch, prepareOpeningHands, replaceCards, chooseResource, playCard, attack, legalTargets, moveMinion, endTurn, surrender, runAiTurn, allUnits, findUnit, effectiveAttack, effectiveRanged, effectiveTaunt } from "./engine.js";
 
 const SAVE_KEY = "project4.save.v1";
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -162,11 +162,16 @@ function settingsView(){
 function posOf(p,iid){for(const row of ["front","rear"])for(let i=0;i<3;i++)if(p.board[row][i]?.iid===iid)return {row,index:i};return null;}
 function unitName(u){return esc(u.name);}
 function unitHTML(u,side,row,index){
- const own=side===localSide, legal=selectedAttacker&&side!==localSide&&legalTargets(game,localSide,selectedAttacker).some(t=>t.kind==="unit"&&t.iid===u.iid);
- const spell=selectedCard>=0&&side===(["damage2","damage3_restricted","spell_ember","damage2_freeze","damage3_rear4","weaken_front"].includes(game.players[localSide].hand[selectedCard]?.effect)?1-localSide:localSide);
+ const own=side===localSide;
+ const effect=selectedCard>=0?game.players[localSide].hand[selectedCard]?.effect:null;
+ const hostile=["damage2","damage3_restricted","spell_ember","damage2_freeze","damage3_rear4","weaken_front","ally_fights"].includes(effect);
+ const legal=selectedAttacker&&side!==localSide&&legalTargets(game,localSide,selectedAttacker).some(t=>t.kind==="unit"&&t.iid===u.iid);
+ const spell=selectedCard>=0&&(hostile?side!==localSide:side===localSide);
  const selected=selectedAttacker===u.iid||selectedMover===u.iid;
- const badges=[u.taunt?"도발":"",u.ranged?"원거리":"",u.charge?"돌진":"",u.shield?"보호막":"",u.stealth?"잠행":""].filter(Boolean).join(" · ");
- return '<div class="unit-card '+(u.taunt?"taunt ":"")+(u.shield?"shield ":"")+(selected?"selected":"")+'" data-act="'+(legal||spell?"target-unit":"unit")+'" data-side="'+side+'" data-iid="'+u.iid+'"><div class="unit-name">'+unitName(u)+'</div><div class="unit-art">'+(CARD_BY_ID[u.id]?emoji(CARD_BY_ID[u.id]):"✨")+'</div><div class="unit-stats"><span>⚔ '+u.atk+'</span><span>♥ '+u.hp+'/'+u.maxHp+'</span></div><div class="unit-keywords">'+badges+'</div>'+(own&&game.current===localSide&&game.phase==="action"?'<div class="unit-actions"><button data-act="unit-attack" data-iid="'+u.iid+'" '+(u.summonedTurn===game.turn&&!u.charge||u.attackedTurn===game.turn||u.movedTurn===game.turn||row==="rear"&&!u.ranged?"disabled":"")+'>공격</button><button data-act="unit-move" data-iid="'+u.iid+'" '+(game.players[localSide].moved||u.summonedTurn===game.turn||u.attackedTurn===game.turn?"disabled":"")+'>이동</button></div>':'')+'</div>';
+ const taunt=effectiveTaunt(game,side,u),ranged=effectiveRanged(game,side,u);
+ const badges=[taunt?"도발":"",ranged?"원거리":"",u.charge?"돌진":"",u.shield?"보호막":"",u.stealth?"잠행":""].filter(Boolean).join(" · ");
+ const canAttack=legalTargets(game,side,u.iid).length>0;
+ return '<div class="unit-card '+(taunt?"taunt ":"")+(u.shield?"shield ":"")+(selected?"selected":"")+'" data-act="'+(legal||spell?"target-unit":"unit")+'" data-side="'+side+'" data-iid="'+u.iid+'"><div class="unit-name">'+unitName(u)+'</div><div class="unit-art">'+(CARD_BY_ID[u.id]?emoji(CARD_BY_ID[u.id]):"✨")+'</div><div class="unit-stats"><span>⚔ '+effectiveAttack(game,side,u)+'</span><span>♥ '+u.hp+'/'+u.maxHp+'</span></div><div class="unit-keywords">'+badges+'</div>'+(own&&game.current===localSide&&game.phase==="action"?'<div class="unit-actions"><button data-act="unit-attack" data-iid="'+u.iid+'" '+(!canAttack?"disabled":"")+'>공격</button><button data-act="unit-move" data-iid="'+u.iid+'" '+(game.players[localSide].moved||u.attackedTurn===game.turn||u.movedTurn===game.turn?"disabled":"")+'>이동</button></div>':'')+'</div>';
 }
 function slotHTML(side,row,index){
  const unit=game.players[side].board[row][index],own=side===localSide;
@@ -339,7 +344,18 @@ app.addEventListener("click",e=>{
  if(act==="unit")return;
  if(act==="slot"){const side=Number(button.dataset.side),row=button.dataset.row,index=Number(button.dataset.index);if(side!==localSide||game.current!==localSide||game.phase!=="action")return;if(selectedCard>=0){const c=game.players[localSide].hand[selectedCard];if(c.type==="하수인"){dispatch({type:"play",handIndex:selectedCard,row,index});selectedCard=-1;}return;}if(selectedMover){dispatch({type:"move",iid:selectedMover,toRow:row,toIndex:index});selectedMover=null;}return;}
  if(act==="own-slot"||act==="enemy-slot")return;
- if(act==="hero"){if(Number(button.dataset.side)!==1-localSide||!selectedAttacker)return;dispatch({type:"attack",attackerIid:selectedAttacker,target:{kind:"hero"}});selectedAttacker=null;return;}
+ if(act==="hero"){
+   if(Number(button.dataset.side)!==1-localSide)return;
+   if(selectedCard>=0){
+    const card=game.players[localSide].hand[selectedCard];
+    if(["damage2","damage3_restricted","spell_ember","damage3_rear4"].includes(card?.effect)){
+     if(card.effect==="damage3_restricted"&&!game.players[localSide].board.rear.some(Boolean)){toast("후열이 비어 있어 상대 하수인만 지정할 수 있습니다.");return;}
+     dispatch({type:"play",handIndex:selectedCard,target:{kind:"hero",side:1-localSide}});selectedCard=-1;return;
+    }
+   }
+   if(!selectedAttacker)return;
+   dispatch({type:"attack",attackerIid:selectedAttacker,target:{kind:"hero"}});selectedAttacker=null;return;
+  }
  if(act==="end"){dispatch({type:"end"});selectedCard=-1;selectedAttacker=null;selectedMover=null;return;}
  if(act==="surrender"){openModal("항복하시겠습니까?","현재 대전을 포기하면 패배 처리됩니다.",'<button class="btn btn-danger" data-act="confirm-surrender">항복</button>');return;}
  if(act==="confirm-surrender"){closeModal();dispatch({type:"surrender"});return;}
