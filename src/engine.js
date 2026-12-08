@@ -487,6 +487,7 @@ function endTurnEffects(state,side) {
     u.stealth = (u.effect==="R09"||u.effect==="stealth_rear") && pos.row==="rear";
     if(u.effect==="S02"||u.effect==="starter_discount")p.nextSpellDiscount=0;
   }
+  if(p.turnsTaken===1){const shard=p.hand.findIndex(c=>c.id==="T08");if(shard>=0){const expired=p.hand.splice(shard,1)[0];log(state,`${expired.name} 효과가 만료되었습니다.`);}}
   p.tempMana=0;
 }
 export function endTurn(state,side) {
