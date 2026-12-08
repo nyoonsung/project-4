@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { CARDS, STARTER_DECK, PACK_CARDS, CARD_BY_ID } from "../src/cards.js";
-import { createMatch, prepareOpeningHands, replaceCards, chooseResource } from "../src/engine.js";
+import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn } from "../src/engine.js";
 
 assert.equal(CARDS.length, 122, "전체 카드는 122종이어야 합니다.");
 assert.equal(PACK_CARDS.length, 101, "팩 카드는 101종이어야 합니다.");
@@ -25,3 +25,24 @@ for (let n = 0; n < 20; n++) {
 }
 
 console.log("Project 4 smoke tests passed: 122 cards, 30-card starter deck, mulligan, turn start, resource phase.");
+
+for (let n = 0; n < 10; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state, null);
+  assert.deepEqual(state.mulliganDone, [false, false], "친선 대전은 양쪽 모두 멀리건을 직접 진행해야 합니다.");
+  replaceCards(state, 0, []);
+  assert.equal(state.phase, "mulligan", "한 명만 멀리건을 끝냈을 때는 대전을 시작하면 안 됩니다.");
+  replaceCards(state, 1, []);
+  assert.equal(state.phase, "resource", "두 명 모두 멀리건을 끝내면 대전이 시작되어야 합니다.");
+
+  const first = state.current;
+  chooseResource(state, "stable");
+  endTurn(state, first);
+  const second = 1 - first;
+  assert.equal(state.players[second].hand.some(card => card.id === "T08"), true, "후공 첫 턴 보너스 파편이 있어야 합니다.");
+  chooseResource(state, "stable");
+  endTurn(state, second);
+  assert.equal(state.players[second].hand.some(card => card.id === "T08"), false, "사용하지 않은 파편은 첫 턴 종료 시 만료되어야 합니다.");
+}
+
+console.log("Friendly mulligan and second-player shard checks passed.");
