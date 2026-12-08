@@ -10,10 +10,10 @@ const shuffle = list => {
 const unitKey = () => `u_${Math.random().toString(36).slice(2,10)}`;
 const rowName = row => row === "front" ? "전열" : "후열";
 
-export function createMatch(deckIds = STARTER_DECK, difficulty = "보통") {
+export function createMatch(deckIds = STARTER_DECK, difficulty = "보통", guestDeckIds = STARTER_DECK) {
   const first = Math.random() < .5 ? 0 : 1;
   const players = [0,1].map((side) => {
-    const deck = shuffle((side === 0 ? deckIds : STARTER_DECK).map((id) => ({...CARD_BY_ID[id], iid:unitKey()})));
+    const deck = shuffle((side === 0 ? deckIds : guestDeckIds).map((id) => ({...CARD_BY_ID[id], iid:unitKey()})));
     return {
       side, name: side === 0 ? "나" : "연습 상대", heroHp:30, maxMana:0, mana:0, tempMana:0,
       deck, hand:[], graveyard:[], board:{front:[null,null,null],rear:[null,null,null]},
@@ -54,6 +54,7 @@ export function prepareOpeningHands(state, aiSide=1) {
 }
 
 export function replaceCards(state, side, indexes) {
+  if(state.phase!=="mulligan"||state.mulliganDone[side])return state;
   const p=state.players[side];
   const unique=[...new Set(indexes)].filter(i=>i>=0&&i<p.hand.length).sort((a,b)=>b-a);
   const returning=unique.map(i=>p.hand.splice(i,1)[0]);
