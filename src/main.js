@@ -85,7 +85,7 @@ function homeView(){
 }
 function collectionView(){
  const q=filters.q.toLowerCase();
- const list=CARDS.filter(c=>(!q||c.name.toLowerCase().includes(q)||c.text.toLowerCase().includes(q))&&(filters.rarity==="전체"||c.rarity===filters.rarity)&&(filters.type==="전체"||c.type===filters.type)&&(filters.owned==="전체"||(filters.owned==="보유"?(profile.collection[c.id]||0)>0:(profile.collection[c.id]||0)===0));
+ const list=CARDS.filter(c=>(!q||c.name.toLowerCase().includes(q)||c.text.toLowerCase().includes(q))&&(filters.rarity==="전체"||c.rarity===filters.rarity)&&(filters.type==="전체"||c.type===filters.type)&&(filters.owned==="전체"||(filters.owned==="보유"?(profile.collection[c.id]||0)>0:(profile.collection[c.id]||0)===0)));
  const owned=CARDS.filter(c=>(profile.collection[c.id]||0)>0).length;
  const body=pageHead("CARD LIBRARY","컬렉션","카드의 효과와 희귀도를 확인하고, 제작 조각으로 새로운 카드를 제작하세요. 보유 "+owned+"/122종.")+
  '<div class="toolbar"><input class="field" style="flex:1;min-width:170px" placeholder="카드 이름 또는 효과 검색" data-filter="q" value="'+esc(filters.q)+'"><select class="field select" data-filter="rarity"><option>전체</option>'+RARITIES.map(r=>'<option '+(filters.rarity===r?'selected':'')+'>'+r+'</option>').join("")+'</select><select class="field select" data-filter="type"><option>전체</option><option '+(filters.type==="하수인"?"selected":"")+'>하수인</option><option '+(filters.type==="주문"?"selected":"")+' >주문</option></select><select class="field select" data-filter="owned"><option>전체</option><option '+(filters.owned==="보유"?"selected":"")+' >보유</option><option '+(filters.owned==="미보유"?"selected":"")+' >미보유</option></select><span class="subtle">'+list.length+'장 표시</span></div>'+
