@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { CARDS, STARTER_DECK, PACK_CARDS, CARD_BY_ID } from "../src/cards.js";
-import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn } from "../src/engine.js";
+import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn, playCard, legalTargets, attack } from "../src/engine.js";
 
 assert.equal(CARDS.length, 122, "전체 카드는 122종이어야 합니다.");
 assert.equal(PACK_CARDS.length, 101, "팩 카드는 101종이어야 합니다.");
@@ -46,3 +46,27 @@ for (let n = 0; n < 10; n++) {
 }
 
 console.log("Friendly mulligan and second-player shard checks passed.");
+
+for (let n = 0; n < 12; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const firstSide = state.current;
+  chooseResource(state, "stable");
+  state.players[firstSide].hand = [{ ...CARD_BY_ID.S01, iid: "smoke-test-card" }];
+  assert.equal(playCard(state, firstSide, 0, "front", 0), true, "하수인을 유효한 전열 슬롯에 소환할 수 있어야 합니다.");
+  const summoned = state.players[firstSide].board.front[0];
+  assert.equal(summoned.taunt, true, "전열 성벽 견습병은 도발을 얻어야 합니다.");
+  assert.equal(legalTargets(state, firstSide, summoned.iid).length, 0, "돌진이 없는 하수인은 소환된 턴에 공격할 수 없어야 합니다.");
+
+  endTurn(state, firstSide);
+  chooseResource(state, "stable");
+  endTurn(state, 1 - firstSide);
+  chooseResource(state, "stable");
+  const targets = legalTargets(state, firstSide, summoned.iid);
+  assert.equal(targets.some(target => target.kind === "hero"), true, "적 전장에 하수인이 없으면 영웅을 공격할 수 있어야 합니다.");
+  assert.equal(attack(state, firstSide, summoned.iid, {kind:"hero"}), true);
+  assert.equal(state.players[1 - firstSide].heroHp, 29, "공격력 1만큼 상대 영웅의 체력이 줄어야 합니다.");
+}
+
+console.log("Summoning, taunt, attack timing, and hero damage checks passed.");
