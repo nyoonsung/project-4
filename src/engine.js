@@ -528,7 +528,7 @@ function endTurnEffects(state,side) {
     if(u.effect==="L09"||u.effect==="friend_L09"){const target=rand(ownUnits(state,side).filter(x=>x.iid!==u.iid).sort((a,b)=>a.hp-b.hp));if(target)healUnit(state,side,target,2);}
     if(u.effect==="L16"||u.effect==="friend_L16")if(p.hand.length<=3)addToHand(state,side,{...TOKEN_CARDS.notes,rarity:"토큰"});
     if(u.effect==="C06"||u.effect==="heal_trigger_hp"){} 
-    u.atk-=u.tempAtk;u.tempAtk=0;
+    if(Number.isFinite(u.tempAtk))u.atk-=u.tempAtk;u.tempAtk=0;
     if(u.turnFlags.frozen)u.turnFlags.frozen=false;
     u.stealth = (u.effect==="R09"||u.effect==="stealth_rear") && pos.row==="rear";
     if(u.effect==="S02"||u.effect==="starter_discount")p.nextSpellDiscount=0;
