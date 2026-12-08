@@ -118,29 +118,49 @@ function damageHero(state,side,amount) {
   const p=state.players[side]; p.heroHp-=amount;
   log(state,`${p.name} 영웅이 피해 ${amount} (남은 체력 ${Math.max(0,p.heroHp)})`);
 }
-function damageUnit(state, targetSide, target, amount, sourceSide, options={}) {
-  if(!target||target.hp<=0||amount<=0) return false;
+function resolveDamageTriggers(state,targetSide,target,actual,sourceSide,options={}) {
+  if(actual<=0)return;
+  const targetPos=positionOf(state.players[targetSide],target.iid);
+  if((target.effect==="friend_L01"||target.effect==="L01")&&target.hp>0&&target.hp<=3&&!target.turnFlags.awakened) {
+    target.turnFlags.awakened=true;
+    transform(target,"각성의 병문",4,5,target.effect,state);
+    const pos=positionOf(state.players[targetSide],target.iid);
+    if(pos)roarBuff(state,targetSide,target,pos.row);
+  }
+  if((target.effect==="friend_L08"||target.effect==="L08")&&target.hp>0&&(target.turnFlags.wounded??0)<2) {
+    target.turnFlags.wounded=(target.turnFlags.wounded??0)+1;
+    buffAttack(target,1,state,"재붕재붕 재원");
+  }
+  if((target.effect==="S19"||(target.effect==="reflect1"&&targetPos?.row==="front"))&&sourceSide!==targetSide) {
+    const source=findUnit(state,sourceSide,options.sourceIid);
+    if(source)damageUnit(state,sourceSide,source.unit,1,targetSide,{});
+  }
+}
+function damageUnit(state,targetSide,target,amount,sourceSide,options={}) {
+  if(!target||target.hp<=0||amount<=0)return false;
   if(target.shield) {
-    target.shield=false; log(state,`${target.name} 보호막이 피해를 막았습니다.`); return false;
+    target.shield=false;
+    target.lastDamageDealt=0;
+    log(state, target.name+" 보호막이 피해를 막았습니다.");
+    return false;
   }
   let reduce=target.damageReduction||0;
-  if(target.effect==="front_reduce"&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
-  if((target.effect==="friend_L08"||target.effect==="L08")&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  if(target.effect==="front_reduce"&&target.row==="front"&&!target.turnFlags.firstDamage) {
+    reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;
+  }
+  if((target.effect==="friend_L08"||target.effect==="L08")&&target.row==="front"&&!target.turnFlags.firstDamage) {
+    reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;
+  }
   const targetPos=positionOf(state.players[targetSide],target.iid);
-  if(targetPos&&targetPos.row==="front"&&state.players[targetSide].board.front.some((ally,index)=>ally&&ally.iid!==target.iid&&ally.effect==="adjacent_reduce"&&Math.abs(index-targetPos.index)===1))reduce=Math.max(reduce,1);
+  if(targetPos&&targetPos.row==="front"&&state.players[targetSide].board.front.some((ally,index)=>
+    ally&&ally.iid!==target.iid&&ally.effect==="adjacent_reduce"&&Math.abs(index-targetPos.index)===1))reduce=Math.max(reduce,1);
   const actual=Math.max(0,amount-reduce);
+  target.lastDamageDealt=actual;
   target.hp-=actual;
   if(target.hp<=0&&options.sourceIid)target.killedBy={side:sourceSide,iid:options.sourceIid};
-  if(target.stealth) target.stealth=false;
+  if(target.stealth)target.stealth=false;
   log(state,`${target.name} 피해 ${actual} (체력 ${Math.max(0,target.hp)}/${target.maxHp})`);
-  if(actual>0) {
-    if((target.effect==="friend_L01"||target.effect==="L01")&&target.hp>0&&target.hp<=3&&!target.turnFlags.awakened){target.turnFlags.awakened=true;transform(target,"각성의 병문",4,5,target.effect,state);const pos=positionOf(state.players[targetSide],target.iid);if(pos)roarBuff(state,targetSide,target,pos.row);}
-    if((target.effect==="friend_L08"||target.effect==="L08")&&target.hp>0&&sourceSide!==targetSide&&(target.turnFlags.wounded??0)<2){target.turnFlags.wounded=(target.turnFlags.wounded??0)+1;buffAttack(target,1,state,"재붕재붕 재원");}
-    if((target.effect==="S19"||(target.effect==="reflect1"&&targetPos?.row==="front"))&&sourceSide!==targetSide) {
-      const source=findUnit(state,sourceSide,options.sourceIid);
-      if(source) damageUnit(state,sourceSide,source.unit,1,targetSide,{});
-    }
-  }
+  if(!options.deferTriggers)resolveDamageTriggers(state,targetSide,target,actual,sourceSide,options);
   return target.hp<=0;
 }
 function buffAttack(unit,n,state,who="효과") {
@@ -499,23 +519,25 @@ export function attack(state,side,attackerIid,targetRef) {
   const found=findUnit(state,side,attackerIid);if(!found)return false;
   const a=found.unit,legal=legalTargets(state,side,attackerIid);
   if(!legal.some(t=>t.kind===targetRef.kind&&(t.kind==="hero"||t.iid===targetRef.iid)))return false;
-  if(targetRef.kind==="hero") { damageHero(state,1-side,a.atk);a.attackedTurn=state.turn; }
-  else {
+  if(targetRef.kind==="hero") {
+    if(a.effect==="charge_minion"&&a.summonedTurn===state.turn)return false;
+    damageHero(state,1-side,effectiveAttack(state,side,a));a.attackedTurn=state.turn;
+  } else {
     const target=findUnit(state,1-side,targetRef.iid);if(!target)return false;
     const atkA=effectiveAttack(state,side,a),atkB=effectiveAttack(state,1-side,target.unit);
-    damageUnit(state,1-side,target.unit,atkA,side,{sourceIid:a.iid});
-    damageUnit(state,side,a,atkB,1-side,{sourceIid:target.unit.iid});
+    damageUnit(state,1-side,target.unit,atkA,side,{sourceIid:a.iid,deferTriggers:true});
+    damageUnit(state,side,a,atkB,1-side,{sourceIid:target.unit.iid,deferTriggers:true});
     a.attackedTurn=state.turn;
     if(a.stealth)a.stealth=false;
-    if(target.unit.hp<=0) {
-      if(a.effect==="C32"||a.effect==="kill_heal2")healUnit(state,side,a,2);
-      if(a.effect==="E04"||a.effect==="hydra_kill"){const other=rand(enemyUnits(state,side).filter(x=>x.iid!==target.unit.iid));if(other){const f=findUnit(state,1-side,other.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}}
-      if(a.effect==="L12"&&a.row==="front"&&!a.turnFlags.extraAttack){a.turnFlags.extraAttack=true;a.attackedTurn=0;}
+    // Both combat damage packets are applied before either damage-trigger effect resolves.
+    resolveDamageTriggers(state,side,a,a.lastDamageDealt??0,1-side,{sourceIid:target.unit.iid});
+    resolveDamageTriggers(state,1-side,target.unit,target.unit.lastDamageDealt??0,side,{sourceIid:a.iid});
+    if(target.unit.hp<=0&&["L12","friend_L12"].includes(a.effect)&&found.row==="front"&&!a.turnFlags.extraAttack) {
+      a.turnFlags.extraAttack=true;a.attackedTurn=0;
     }
     if(target.unit.effect==="R18"||target.unit.effect==="taunt_reflect2")damageUnit(state,side,a,2,1-side,{sourceIid:target.unit.iid});
     if(a.effect==="ranged_freeze")target.unit.cannotAttackTurn=state.turn+1;
-    if(a.effect==="L15"&&found.row==="front")healUnit(state,side,a,1);
-    if(a.effect==="L15"&&found.row==="rear")a.shield=true;
+    if((a.effect==="L15"||a.effect==="friend_L15")&&found.row==="front")healUnit(state,side,a,1);
     cleanupDeaths(state,side);
   }
   state.totalActions++;checkGameOver(state);return true;
