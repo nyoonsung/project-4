@@ -112,7 +112,7 @@ for (let n = 0; n < 8; n++) {
   const legal = legalTargets(state, side, ranged.iid);
   assert.equal(legal.some(target => target.iid === "rear-target"), true, "원거리 유닛은 적 후열을 공격할 수 있어야 합니다.");
   assert.equal(attack(state, side, ranged.iid, {kind:"unit",iid:"rear-target"}), true);
-  assert.equal(state.players[enemy].board.rear[0].turnFlags.frozen, true, "원거리 빙결 효과가 공격한 대상을 동결해야 합니다.");
+  assert.equal(state.players[enemy].board.rear[0].cannotAttackTurn, state.turn+1, "원거리 빙결 효과는 대상의 다음 턴 공격을 막아야 합니다.");
 }
 
 for (let n = 0; n < 8; n++) {
