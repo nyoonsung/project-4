@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { CARDS, STARTER_DECK, PACK_CARDS, CARD_BY_ID } from "../src/cards.js";
-import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn, playCard, legalTargets, attack } from "../src/engine.js";
+import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn, playCard, legalTargets, attack, moveMinion } from "../src/engine.js";
 
 assert.equal(CARDS.length, 122, "전체 카드는 122종이어야 합니다.");
 assert.equal(PACK_CARDS.length, 101, "팩 카드는 101종이어야 합니다.");
@@ -70,3 +70,69 @@ for (let n = 0; n < 12; n++) {
 }
 
 console.log("Summoning, taunt, attack timing, and hero damage checks passed.");
+
+for (let n = 0; n < 8; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const side = state.current;
+  chooseResource(state, "stable");
+  const p = state.players[side];
+  p.hand = [{ ...CARD_BY_ID.C01, iid: "front-hp-test" }];
+  p.mana = 10;
+  assert.equal(playCard(state, side, 0, "front", 0), true);
+  const frontBuff = p.board.front[0];
+  assert.equal(frontBuff.maxHp, CARD_BY_ID.C01.hp + 1, "전열 체력 보정이 적용되어야 합니다.");
+  endTurn(state, side);
+  chooseResource(state, 1-side, "stable");
+  endTurn(state, 1-side);
+  chooseResource(state, side, "stable");
+  assert.equal(moveMinion(state, side, frontBuff.iid, "rear", 0), true);
+  assert.equal(frontBuff.maxHp, CARD_BY_ID.C01.hp, "후열로 이동하면 전열 체력 보정이 해제되어야 합니다.");
+}
+
+for (let n = 0; n < 8; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const side = state.current, enemy = 1-side;
+  chooseResource(state, "stable");
+  const p = state.players[side];
+  p.hand = [{ ...CARD_BY_ID.R06, iid: "ranged-test" }];
+  p.mana = 10;
+  assert.equal(playCard(state, side, 0, "rear", 0), true);
+  const ranged = p.board.rear[0];
+  assert.equal(ranged.ranged, true, "원거리 빙결 카드가 원거리 키워드를 가져야 합니다.");
+  state.players[enemy].board.front[0] = {iid:"front-target",name:"전열 표적",atk:0,hp:5,maxHp:5,taunt:false,stealth:false,turnFlags:{}};
+  state.players[enemy].board.rear[0] = {iid:"rear-target",name:"후열 표적",atk:0,hp:5,maxHp:5,taunt:false,stealth:false,turnFlags:{}};
+  endTurn(state, side);
+  chooseResource(state, enemy, "stable");
+  endTurn(state, enemy);
+  chooseResource(state, side, "stable");
+  const legal = legalTargets(state, side, ranged.iid);
+  assert.equal(legal.some(target => target.iid === "rear-target"), true, "원거리 유닛은 적 후열을 공격할 수 있어야 합니다.");
+  assert.equal(attack(state, side, ranged.iid, {kind:"unit",iid:"rear-target"}), true);
+  assert.equal(state.players[enemy].board.rear[0].turnFlags.frozen, true, "원거리 빙결 효과가 공격한 대상을 동결해야 합니다.");
+}
+
+for (let n = 0; n < 8; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const side = state.current, enemy = 1-side;
+  chooseResource(state, "stable");
+  const p = state.players[side];
+  p.hand = [{ ...CARD_BY_ID.C14, iid: "full-health-attacker" }];
+  p.mana = 10;
+  assert.equal(playCard(state, side, 0, "front", 0), true);
+  const attacker = p.board.front[0];
+  state.players[enemy].board.front[0] = {iid:"hp-target",name:"체력 표적",atk:0,hp:6,maxHp:6,taunt:false,stealth:false,turnFlags:{}};
+  endTurn(state, side);
+  chooseResource(state, enemy, "stable");
+  endTurn(state, enemy);
+  chooseResource(state, side, "stable");
+  assert.equal(attack(state, side, attacker.iid, {kind:"unit",iid:"hp-target"}), true);
+  assert.equal(state.players[enemy].board.front[0].hp, 3, "체력이 가득 찬 돌틈 도마뱀은 공격력이 1 증가해야 합니다.");
+}
+
+console.log("Formation health, ranged targeting, freeze, and full-health attack checks passed.");
