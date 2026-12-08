@@ -13,3 +13,70 @@
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:100;padding:11px 16px;border-radius:8px;background:#e7c58e;color:#211b12;font-size:12px;font-weight:800;box-shadow:0 8px 25px #0008;animation:toastIn .18s ease}@keyframes toastIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 @media(max-width:980px){.app-shell{grid-template-columns:70px minmax(0,1fr)}.sidebar{padding:18px 8px}.nav-btn{justify-content:center;padding:12px 5px}.nav-btn .nav-text,.side-label,.side-bottom{display:none}.main-content{padding:22px 20px}.hero-art{opacity:.45;right:-8%;width:45%}.deck-layout{grid-template-columns:1fr}.match-bottom{grid-template-columns:150px minmax(0,1fr)}.slot{min-height:86px}}
 @media(max-width:680px){.app-shell{display:block}.topbar{height:60px;padding:0 12px}.brand-name{font-size:16px}.top-stats{gap:5px}.stat-pill{padding:6px 8px;font-size:10px}.profile span{display:none}.sidebar{position:sticky;top:60px;z-index:19;display:flex;flex-direction:row;overflow:auto;border-right:0;border-bottom:1px solid #303a47;padding:6px;background:#111722}.nav-btn{flex:0 0 auto;width:auto;padding:9px 11px}.nav-btn .nav-text{display:inline;font-size:10px}.nav-btn .nav-icon{font-size:13px;width:auto}.main-content{padding:20px 13px 35px}.page-title{font-size:28px}.home-hero{min-height:310px;padding:25px}.hero-copy{max-width:100%}.hero-art{opacity:.22;right:-22%;width:70%}.hero-title{font-size:42px}.home-grid,.grid-2,.shop-layout,.friend-actions{grid-template-columns:1fr}.grid-3{grid-template-columns:1fr 1fr}.grid-4{grid-template-columns:1fr 1fr}.mode-card{padding:15px;gap:10px}.mode-card .btn{padding:8px 10px}.card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.collection-card .card-art{height:98px}.match-shell{padding:9px 7px 20px}.match-top{gap:5px}.hero-panel{padding:6px;gap:5px}.hero-portrait{width:27px;height:27px;font-size:14px}.hero-name{font-size:9px}.hero-hp{font-size:13px}.resource-display{font-size:9px;padding:6px}.turn-clock{font-size:10px}.board{gap:5px}.board-row{gap:4px}.slot{min-height:85px;padding:4px;border-radius:7px}.unit-card{padding:5px 3px}.unit-name{font-size:9px}.unit-art{font-size:15px}.unit-stats{font-size:10px}.unit-keywords{font-size:7px}.unit-actions{gap:2px}.unit-actions button{font-size:8px;padding:3px}.match-bottom{grid-template-columns:1fr;gap:7px}.player-panel{padding:7px}.player-panel .hero-mini{gap:7px}.player-panel .hero-portrait{width:30px;height:30px}.deck-counts{margin-top:4px}.hand-area{min-height:117px;gap:5px}.hand-card{width:91px;min-width:91px}.hand-card .card-art{height:53px}.hand-card .card-name{font-size:9px;min-height:24px}.hand-card .card-text{display:none}.hand-card .card-info{padding:5px}.hand-card .card-stats{margin-top:2px}.choice-panel{grid-template-columns:1fr;gap:5px;margin:8px 0}.choice-card{padding:8px}.choice-card b{font-size:11px}.choice-card small{font-size:9px}.match-controls{flex-wrap:wrap}.match-log{margin-top:7px}.page-head{align-items:flex-start;flex-direction:column}.panel-pad{padding:15px}}
+
+/* Kenney Fantasy UI Borders (CC0 1.0): decorative, text-free interface framing. */
+.panel{
+  border:9px solid transparent;
+  border-image-source:url("/assets/ui/ui-double-frame.png");
+  border-image-slice:16 fill;
+  border-image-width:9px;
+  border-image-repeat:stretch;
+  border-radius:0;
+}
+.collection-card,.modal{
+  border:6px solid transparent;
+  border-image-source:url("/assets/ui/ui-frame.png");
+  border-image-slice:12 fill;
+  border-image-width:6px;
+  border-image-repeat:stretch;
+  border-radius:0;
+}
+.panel .panel,.modal .panel{
+  border-image-source:url("/assets/ui/ui-frame.png");
+  border-image-slice:12 fill;
+  border-image-width:6px;
+}
+.board-divider:before,.board-divider:after{
+  height:16px;
+  background-image:url("/assets/ui/ui-divider.png");
+  background-size:100% 100%;
+  background-repeat:no-repeat;
+  opacity:.78;
+}
+.pack-art{
+  border:8px solid transparent;
+  border-image-source:url("/assets/ui/ui-double-frame.png");
+  border-image-slice:16 fill;
+  border-image-width:8px;
+  border-image-repeat:stretch;
+  border-radius:0;
+}
+.unit-card{
+  border-radius:2px;
+  box-shadow:0 5px 16px #0008,inset 0 0 0 1px #d4b77a35;
+}
+.unit-card.taunt{
+  border:2px solid #d79b64;
+  box-shadow:0 0 0 2px #d79b6425,0 6px 16px #0008;
+}
+.unit-card.shield{
+  box-shadow:0 0 0 2px #8ec8df,0 0 18px #78c2e955;
+}
+.card-art{
+  isolation:isolate;
+}
+.collection-card:hover{
+  filter:brightness(1.08);
+}
+.topbar{
+  border-bottom:1px solid #b9975c55;
+  box-shadow:0 4px 24px #0005;
+}
+.sidebar{
+  background:linear-gradient(180deg,#121925f5,#10151fef);
+}
+@media(max-width:680px){
+  .panel{border-width:7px;border-image-width:7px}
+  .collection-card,.modal{border-width:5px;border-image-width:5px}
+  .pack-art{border-width:6px;border-image-width:6px}
+}
