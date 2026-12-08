@@ -441,11 +441,11 @@ function effectiveAttack(state,side,unit) {
   return attack;
 }
 function effectiveTaunt(state,side,unit) {
-  if(unit.taunt)return true;
-  if(unit.effect==="taunt_shield_behind"&&pos?.row==="front")return true;
-  if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos?.row==="front")return true;
   const p=state.players[side],pos=positionOf(p,unit.iid);
+  if(unit.taunt)return true;
   if(!pos)return false;
+  if(unit.effect==="taunt_shield_behind"&&pos.row==="front")return true;
+  if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="front")return true;
   if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="rear"&&p.board.front[pos.index])return true;
   if(pos.row==="front"&&(p.board.rear[pos.index]?.effect==="friend_L13"||p.board.rear[pos.index]?.effect==="double_gate"))return true;
   return false;
