@@ -130,12 +130,13 @@ function damageUnit(state, targetSide, target, amount, sourceSide, options={}) {
   if(targetPos&&targetPos.row==="front"&&state.players[targetSide].board.front.some((ally,index)=>ally&&ally.iid!==target.iid&&ally.effect==="adjacent_reduce"&&Math.abs(index-targetPos.index)===1))reduce=Math.max(reduce,1);
   const actual=Math.max(0,amount-reduce);
   target.hp-=actual;
+  if(target.hp<=0&&options.sourceIid)target.killedBy={side:sourceSide,iid:options.sourceIid};
   if(target.stealth) target.stealth=false;
   log(state,`${target.name} 피해 ${actual} (체력 ${Math.max(0,target.hp)}/${target.maxHp})`);
   if(actual>0) {
     if((target.effect==="friend_L01"||target.effect==="L01")&&target.hp>0&&target.hp<=3&&!target.turnFlags.awakened){target.turnFlags.awakened=true;transform(target,"각성의 병문",4,5,target.effect,state);const pos=positionOf(state.players[targetSide],target.iid);if(pos)roarBuff(state,targetSide,target,pos.row);}
     if((target.effect==="friend_L08"||target.effect==="L08")&&target.hp>0&&sourceSide!==targetSide&&(target.turnFlags.wounded??0)<2){target.turnFlags.wounded=(target.turnFlags.wounded??0)+1;buffAttack(target,1,state,"재붕재붕 재원");}
-    if((target.effect==="reflect1"||target.effect==="S19")&&sourceSide!==targetSide) {
+    if((target.effect==="S19"||(target.effect==="reflect1"&&targetPos?.row==="front"))&&sourceSide!==targetSide) {
       const source=findUnit(state,sourceSide,options.sourceIid);
       if(source) damageUnit(state,sourceSide,source.unit,1,targetSide,{});
     }
@@ -206,10 +207,28 @@ function cleanupDeaths(state,activeSide) {
         log(state,`${u.name} 파괴`);
         if(u.effect==="S14"||u.effect==="death_hero1") damageHero(state,1-side,1);
         if(u.effect==="C13"||u.effect==="death_spore") spawn(state,side,"spore",row);
-        if(u.effect==="E09"||u.effect==="worldseed") {
-          for(let n=0;n<2;n++){const target=rand(ownUnits(state,side));if(target){target.hp=Math.min(3,target.maxHp);}}
+        if(u.killedBy) {
+          const killer=findUnit(state,u.killedBy.side,u.killedBy.iid);
+          if(killer&&killer.unit.hp>0) {
+            if(killer.unit.effect==="kill_heal2")healUnit(state,u.killedBy.side,killer.unit,2);
+            if(killer.unit.effect==="hydra_kill") {
+              const target=rand(enemyUnits(state,u.killedBy.side));
+              if(target){const victim=findUnit(state,1-u.killedBy.side,target.iid);if(victim)damageUnit(state,1-u.killedBy.side,victim.unit,2,u.killedBy.side,{sourceIid:killer.unit.iid});}
+            }
+          }
         }
-        if(u.effect==="E04"||u.effect==="hydra_kill"){const e=randomEnemy(state,side);if(e)damageUnit(state,1-side,e.unit,2,side);}
+        if(u.effect==="E09"||u.effect==="worldseed") {
+          const candidates=shuffle(p.graveyard.filter(dead=>dead.iid!==u.iid&&dead.type==="하수인"));
+          for(let n=0;n<2;n++) {
+            const dead=candidates[n],row=firstEmpty(p,"front")>=0?"front":"rear",index=firstEmpty(p,row);
+            if(!dead||index<0)break;
+            p.graveyard=p.graveyard.filter(item=>item.iid!==dead.iid);
+            const revived={...dead,hp:Math.min(3,dead.maxHp),summonedTurn:state.turn,attackedTurn:state.turn,movedTurn:state.turn,
+              shield:false,stealth:false,killedBy:null,turnFlags:{}};
+            setUnit(p,row,index,revived);
+            log(state,revived.name+" 부활 ("+rowName(row)+")");
+          }
+        }
         checkGameOver(state);
       }
     }
