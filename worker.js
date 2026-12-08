@@ -84,6 +84,13 @@ export class GameRoom {
       return;
     }
     const peers=this.ctx.getWebSockets().filter(peer=>peer!==socket);
+    if(payload.type==="deck"&&role==="guest") {
+      const host=peers.find(peer=>peer.deserializeAttachment()?.role==="host");
+      if(host&&Array.isArray(payload.payload)) {
+        try { host.send(JSON.stringify({type:"guest-deck",payload:payload.payload,at:Date.now()})); } catch {}
+      }
+      return;
+    }
     if(payload.type==="state"&&role==="host"&&payload.payload) {
       await this.ctx.storage.put("lastState",payload.payload);
       const guest=peers.find(peer=>peer.deserializeAttachment()?.role==="guest");
@@ -106,12 +113,11 @@ export class GameRoom {
       }
       return;
     }
-    if(payload.type==="leave") {
-      await this.notifyDisconnect(role,"leave");
-    }
+    if(payload.type==="leave")await this.notifyDisconnect(role,"leave");
   }
 
   async notifyDisconnect(role,reason) {
+    if(!role)return;
     await this.ctx.storage.put("disconnectedRole",role);
     await this.ctx.storage.setAlarm(Date.now()+60000);
     for(const peer of this.ctx.getWebSockets()) {
