@@ -84,9 +84,9 @@ for (let n = 0; n < 8; n++) {
   const frontBuff = p.board.front[0];
   assert.equal(frontBuff.maxHp, CARD_BY_ID.C01.hp + 1, "전열 체력 보정이 적용되어야 합니다.");
   endTurn(state, side);
-  chooseResource(state, 1-side, "stable");
+  chooseResource(state, "stable");
   endTurn(state, 1-side);
-  chooseResource(state, side, "stable");
+  chooseResource(state, "stable");
   assert.equal(moveMinion(state, side, frontBuff.iid, "rear", 0), true);
   assert.equal(frontBuff.maxHp, CARD_BY_ID.C01.hp, "후열로 이동하면 전열 체력 보정이 해제되어야 합니다.");
 }
@@ -108,7 +108,7 @@ for (let n = 0; n < 8; n++) {
   endTurn(state, side);
   chooseResource(state, enemy, "stable");
   endTurn(state, enemy);
-  chooseResource(state, side, "stable");
+  chooseResource(state, "stable");
   const legal = legalTargets(state, side, ranged.iid);
   assert.equal(legal.some(target => target.iid === "rear-target"), true, "원거리 유닛은 적 후열을 공격할 수 있어야 합니다.");
   assert.equal(attack(state, side, ranged.iid, {kind:"unit",iid:"rear-target"}), true);
@@ -130,7 +130,7 @@ for (let n = 0; n < 8; n++) {
   endTurn(state, side);
   chooseResource(state, enemy, "stable");
   endTurn(state, enemy);
-  chooseResource(state, side, "stable");
+  chooseResource(state, "stable");
   assert.equal(attack(state, side, attacker.iid, {kind:"unit",iid:"hp-target"}), true);
   assert.equal(state.players[enemy].board.front[0].hp, 3, "체력이 가득 찬 돌틈 도마뱀은 공격력이 1 증가해야 합니다.");
 }
