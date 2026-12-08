@@ -1,0 +1,562 @@
+import { CARD_BY_ID, STARTER_DECK, TOKEN_CARDS } from "./cards.js";
+
+const clone = value => structuredClone(value);
+const rand = list => list.length ? list[Math.floor(Math.random() * list.length)] : null;
+const shuffle = list => {
+  const a = [...list];
+  for (let i=a.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+};
+const unitKey = () => `u_${Math.random().toString(36).slice(2,10)}`;
+const rowName = row => row === "front" ? "전열" : "후열";
+
+export function createMatch(deckIds = STARTER_DECK, difficulty = "보통") {
+  const first = Math.random() < .5 ? 0 : 1;
+  const players = [0,1].map((side) => {
+    const deck = shuffle((side === 0 ? deckIds : STARTER_DECK).map((id) => ({...CARD_BY_ID[id], iid:unitKey()})));
+    return {
+      side, name: side === 0 ? "나" : "연습 상대", heroHp:30, maxMana:0, mana:0, tempMana:0,
+      deck, hand:[], graveyard:[], board:{front:[null,null,null],rear:[null,null,null]},
+      fatigue:0, turnsTaken:0, moved:false, summonedThisTurn:0, spellsThisTurn:0,
+      choice:null, pendingPenalty:false, pendingBonus:false, pendingDebt:0,
+      nextSpellDiscount:0, spellDiscountExpires:false, extraManaCap:false,
+      firstWinless:false
+    };
+  });
+  players[first].name = "선공";
+  players[1-first].name = "후공";
+  players[0].name = "나";
+  return {
+    players, current:first, first, human:0, difficulty,
+    phase:"mulligan", mulliganDone:[false,false], pendingMulligan:[],
+    selectedAttacker:null, turn:0, turnSeconds:75, turnStartedAt:Date.now(),
+    result:null, log:["대전이 시작되었습니다. 선공은 무작위로 결정됩니다."],
+    history:[], rewardEligible:false, matchStart:Date.now(), totalActions:0
+  };
+}
+
+export function prepareOpeningHands(state) {
+  state.players.forEach((p,side) => {
+    const count = side === state.first ? 3 : 4;
+    for (let i=0;i<count;i++) drawCard(state,side,{opening:true});
+  });
+  // AI mulligan: return expensive cards, then redraw the same count.
+  const ai = 1;
+  const aiPlayer = state.players[ai];
+  const toss = aiPlayer.hand.map((c,i)=>({c,i})).filter(x=>x.c.cost>=4).map(x=>x.i);
+  replaceCards(state,ai,toss);
+  state.mulliganDone[ai] = true;
+  state.phase = "mulligan";
+  state.log.push(`${state.players[0].hand.length}장의 시작 손패를 받았습니다. 교체할 카드를 고르세요.`);
+  return state;
+}
+
+export function replaceCards(state, side, indexes) {
+  const p=state.players[side];
+  const unique=[...new Set(indexes)].filter(i=>i>=0&&i<p.hand.length).sort((a,b)=>b-a);
+  const returning=unique.map(i=>p.hand.splice(i,1)[0]);
+  p.deck=shuffle([...p.deck,...returning]);
+  for(let i=0;i<returning.length;i++) drawCard(state,side,{opening:true});
+  if (side===state.human) state.mulliganDone[side]=true;
+  if (state.mulliganDone.every(Boolean)) beginMatchTurn(state);
+  return state;
+}
+
+function beginMatchTurn(state) {
+  state.turn=1;
+  startTurn(state,state.current);
+}
+
+function log(state,message) {
+  state.log.push(message);
+  if(state.log.length>80) state.log.shift();
+}
+function makeToken(tokenKey) {
+  const t=TOKEN_CARDS[tokenKey];
+  return {iid:unitKey(),id:t.id,name:t.name,type:t.type,rarity:"토큰",cost:t.cost??0,atk:t.atk??0,hp:t.hp??0,maxHp:t.hp??0,
+    text:t.effect??"효과 없음",effect:t.effect??"token",tags:[],shield:false,stealth:false,taunt:false,ranged:false,
+    charge:false,summonedTurn:0,attackedTurn:0,movedTurn:0,tempAtk:0,damageReduction:0,turnFlags:{},token:true};
+}
+function makeMinion(card,turn) {
+  const tags=[...(card.tags??[])];
+  return {iid:card.iid||unitKey(),id:card.id,name:card.name,type:"하수인",rarity:card.rarity,cost:card.cost,
+    atk:card.atk,hp:card.hp,maxHp:card.hp,text:card.text,effect:card.effect,tags,
+    shield:tags.includes("보호막"),stealth:tags.includes("잠행"),taunt:tags.includes("도발"),ranged:tags.includes("원거리"),
+    charge:tags.includes("돌진"),summonedTurn:turn,attackedTurn:0,movedTurn:0,tempAtk:0,damageReduction:0,
+    turnFlags:{},special:!!card.special,quote:card.quote,friend:card.friend,token:!!card.token};
+}
+function positionOf(p,iid) {
+  for(const row of ["front","rear"]) for(let i=0;i<3;i++) if(p.board[row][i]?.iid===iid) return {row,index:i};
+  return null;
+}
+export function allUnits(state,side) {
+  const p=state.players[side];
+  return ["front","rear"].flatMap(row=>p.board[row].map((u,index)=>u?{...u,row,index}:null).filter(Boolean));
+}
+function ownUnits(state,side) { return allUnits(state,side); }
+function enemyUnits(state,side) { return allUnits(state,1-side); }
+export function findUnit(state,side,iid) {
+  const p=state.players[side], pos=positionOf(p,iid);
+  return pos ? {unit:p.board[pos.row][pos.index],...pos} : null;
+}
+function firstEmpty(p,row) { return p.board[row].findIndex(x=>!x); }
+function setUnit(p,row,index,unit) { p.board[row][index]=unit; }
+function healUnit(state,side,unit,amount) {
+  if(!unit||amount<=0||unit.hp<=0) return;
+  const before=unit.hp;
+  unit.hp=Math.min(unit.maxHp,unit.hp+amount);
+  const gained=unit.hp-before;
+  if(gained>0) {
+    log(state,`${unit.name} 체력 ${gained} 회복`);
+    const p=state.players[side];
+    for(const u of ownUnits(state,side)) if(u.effect==="C06"&& !u.turnFlags.healTrigger) {u.maxHp++;u.hp++;u.turnFlags.healTrigger=true;}
+  }
+}
+function damageHero(state,side,amount) {
+  if(amount<=0) return;
+  const p=state.players[side]; p.heroHp-=amount;
+  log(state,`${p.name} 영웅이 피해 ${amount} (남은 체력 ${Math.max(0,p.heroHp)})`);
+}
+function damageUnit(state, targetSide, target, amount, sourceSide, options={}) {
+  if(!target||target.hp<=0||amount<=0) return false;
+  if(target.shield) {
+    target.shield=false; log(state,`${target.name} 보호막이 피해를 막았습니다.`); return false;
+  }
+  let reduce=target.damageReduction||0;
+  if(target.effect==="S06"&&target.row==="front"&&!target.turnFlags.firstDamage) {reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  if(target.effect==="L08"&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  const actual=Math.max(0,amount-reduce);
+  target.hp-=actual;
+  if(target.stealth) target.stealth=false;
+  log(state,`${target.name} 피해 ${actual} (체력 ${Math.max(0,target.hp)}/${target.maxHp})`);
+  if(actual>0) {
+    if(target.effect==="L08"&&target.hp>0&&sourceSide!==targetSide) buffAttack(target,1,state,"재붕재붕 재원");
+    if(target.effect==="S19"&&sourceSide!==targetSide) {
+      const source=findUnit(state,sourceSide,options.sourceIid);
+      if(source) damageUnit(state,sourceSide,source.unit,1,targetSide,{});
+    }
+  }
+  return target.hp<=0;
+}
+function buffAttack(unit,n,state,who="효과") {
+  if(!unit||!Number.isFinite(n)) return;
+  unit.atk+=n; unit.tempAtk+=n; log(state,`${who}: ${unit.name} 공격력 ${n>0?"+":""}${n}`);
+}
+function buffHealth(unit,n) {
+  if(!unit||n<=0)return;
+  unit.maxHp+=n; unit.hp+=n;
+}
+function shuffleBack(p,card) { p.deck.unshift(card); }
+function drawCard(state,side,{opening=false}={}) {
+  const p=state.players[side];
+  if(!p.deck.length) {
+    p.fatigue++; damageHero(state,side,p.fatigue); checkGameOver(state); return null;
+  }
+  const c=p.deck.shift();
+  if(p.hand.length>=10) {
+    p.graveyard.push(c); log(state,`${c.name} 공개 후 손패 한도 초과로 버려졌습니다.`); return c;
+  }
+  p.hand.push(c);
+  if(!opening) log(state,`${p.name}: ${c.name} 드로우`);
+  return c;
+}
+function addToHand(state,side,card) {
+  const p=state.players[side];
+  const c={...card,iid:unitKey()};
+  if(p.hand.length>=10) {p.graveyard.push(c);log(state,`${c.name}이(가) 손패 한도 초과로 버려졌습니다.`);return false;}
+  p.hand.push(c); return true;
+}
+function spawn(state,side,tokenKey,row="front") {
+  const p=state.players[side], index=firstEmpty(p,row);
+  if(index<0)return null;
+  const u=makeToken(tokenKey); u.summonedTurn=state.turn; setUnit(p,row,index,u);
+  log(state,`${u.name} 소환`); return u;
+}
+function randomUnit(state,side) { return rand(ownUnits(state,side)); }
+function randomEnemy(state,side) { return rand(enemyUnits(state,side)); }
+function transform(unit,name,atk,hp,effect,state) {
+  const damage=unit.maxHp-unit.hp;
+  unit.name=name;unit.atk=atk;unit.maxHp=hp;unit.hp=hp-damage;unit.effect=effect??unit.effect;
+  log(state,`${name}(으)로 변형!`);
+}
+function checkGameOver(state,draw=false) {
+  if(state.result) return state.result;
+  const a=state.players[0].heroHp<=0,b=state.players[1].heroHp<=0;
+  if(a&&b) state.result={winner:null,draw:true,reason:"동시 패배"};
+  else if(a) state.result={winner:1,draw:false,reason:"영웅 체력 0"};
+  else if(b) state.result={winner:0,draw:false,reason:"영웅 체력 0"};
+  if(state.result){state.phase="result";log(state,state.result.draw?"무승부입니다.":`${state.players[state.result.winner].name} 승리!`);}
+  return state.result;
+}
+function cleanupDeaths(state,activeSide) {
+  let loops=0,changed=true;
+  while(changed&&loops++<20) {
+    changed=false;
+    const order=[activeSide,1-activeSide];
+    for(const side of order) {
+      const p=state.players[side];
+      for(const row of ["front","rear"]) for(let i=0;i<3;i++) {
+        const u=p.board[row][i];
+        if(!u||u.hp>0)continue;
+        p.board[row][i]=null; changed=true; p.graveyard.push(u);
+        log(state,`${u.name} 파괴`);
+        if(u.effect==="S14"||u.effect==="death_hero1") damageHero(state,1-side,1);
+        if(u.effect==="C13"||u.effect==="death_spore") spawn(state,side,"spore",row);
+        if(u.effect==="E09"||u.effect==="worldseed") {
+          for(let n=0;n<2;n++){const target=rand(ownUnits(state,side));if(target){target.hp=Math.min(3,target.maxHp);}}
+        }
+        if(u.effect==="E04"||u.effect==="hydra_kill"){const e=randomEnemy(state,side);if(e)damageUnit(state,1-side,e.unit,2,side);}
+        checkGameOver(state);
+      }
+    }
+  }
+}
+function summonEffect(state,side,u,row) {
+  const p=state.players[side], enemies=enemyUnits(state,side), allies=ownUnits(state,side).filter(x=>x.iid!==u.iid);
+  const randomEnemyUnit=()=>{const t=rand(enemies);return t?findUnit(state,1-side,t.iid):null;};
+  const randomAlly=()=>rand(allies);
+  const draw=(n=1)=>{for(let i=0;i<n;i++)drawCard(state,side);};
+  const healRandom=(n)=>{const x=randomAlly();if(x)healUnit(state,side,x,n);};
+  switch(u.effect) {
+    case "S01": case "starter_wall": if(row==="front")u.taunt=true; break;
+    case "S02": case "starter_discount": p.nextSpellDiscount=1; p.spellDiscountExpires=true; break;
+    case "S03": case "starter_bell": {const x=randomAlly();if(x)buffAttack(x,1,state,u.name);break;}
+    case "S06": case "front_reduce": break;
+    case "S07": case "low_hand": if(p.hand.length<=2)buffAttack(u,1,state,u.name);break;
+    case "S08": case "reveal_spell": {const top=p.deck.shift();if(top){log(state,`덱 맨 위 공개: ${top.name}`);if(top.type==="주문")addToHand(state,side,top);else p.deck.push(top);}break;}
+    case "S11": case "weaken_front": {const t=rand(enemyUnits(state,side).filter(x=>x.row==="front"));if(t)t.atk-=1;break;}
+    case "S12": case "herbalist": healRandom(row==="rear"?3:2);break;
+    case "S14": case "death_hero1": break;
+    case "S15": case "rear_heal_ahead": break;
+    case "S16": case "root_ambush": break;
+    case "S19": case "reflect1": break;
+    case "S20": case "summon_random2": if(enemies.length){const t=randomEnemyUnit();if(t)damageUnit(state,1-side,t.unit,2,side);}break;
+    case "S21": case "draw1": draw();break;
+    case "C02": case "empty_front_buff": if(!enemyUnits(state,side).some(x=>x.row==="front"))buffAttack(u,1,state,u.name);break;
+    case "C03": case "ranged_if_rear": if(row==="rear")u.ranged=true;break;
+    case "C04": case "gain_mana1": p.tempMana++;p.mana++;break;
+    case "C05": case "front_attack": if(row==="front")buffAttack(u,1,state,u.name);break;
+    case "C08": case "taunt_front": if(row==="front")u.taunt=true;break;
+    case "C09": case "heal_mech": {const t=allies.find(x=>x.tags?.includes("기계"));if(t)healUnit(state,side,t,1);break;}
+    case "C12": case "discount_spell": p.nextSpellDiscount=1;break;
+    case "C13": case "death_spore": break;
+    case "C15": case "reveal_hand_spell": {const t=rand(p.hand);if(t){log(state,`손패 공개: ${t.name}`);if(t.type==="주문")draw();}break;}
+    case "C18": case "reveal_minion": {const top=p.deck[0];if(top){log(state,`덱 맨 위 공개: ${top.name}`);if(top.type==="하수인"){p.deck.shift();addToHand(state,side,top);}}break;}
+    case "C20": case "summon_heal2": healRandom(2);break;
+    case "C23": case "summon_weaken": {const t=rand(enemies);if(t){const found=findUnit(state,1-side,t.iid);if(found)found.unit.atk--; }break;}
+    case "C25": case "row_stat": if(row==="front")buffAttack(u,1,state,u.name);else buffHealth(u,1);break;
+    case "C31": case "ranged_ping_rear": u.ranged=true; {const t=rand(enemies.filter(x=>x.row==="rear"));if(t){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}}break;
+    case "C33": case "taunt_shield_behind": if(row==="front")u.taunt=true;break;
+    case "C35": case "summon_front2": {const front=enemies.filter(x=>x.row==="front");if(front.length>=2){const t=rand(front);const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}break;}
+    case "R01": case "double_gate": if(row==="front")u.taunt=true;else{const ahead=p.board.front[0];if(ahead)ahead.taunt=true;}break;
+    case "R03": case "copy_ally_attack": {const t=randomAlly();if(t)u.atk=t.atk;break;}
+    case "R04": case "rune_pouch": p.mana++;p.tempMana++;if(p.choice==="burst")draw();break;
+    case "R07": case "reveal_spell_discount": {const t=p.hand.find(c=>c.type==="주문");if(t){log(state,`주문 공개: ${t.name}`);t.cost=Math.max(0,t.cost-1);}break;}
+    case "R08": case "neighbor_charge": for(const t of allies.filter(x=>Math.abs((positionOf(p,x.iid)?.index??9)-(positionOf(p,u.iid)?.index??0))===1))t.charge=true;break;
+    case "R09": case "stealth_rear": if(row==="rear")u.stealth=true;break;
+    case "R11": case "taunt_rear_heal": u.taunt=true;break;
+    case "R12": case "summon_rain": for(const t of enemies.filter(x=>row==="rear"||x.row==="front")){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}break;
+    case "R15": case "repair_ally": {const t=randomAlly();if(t){healUnit(state,side,t,3);buffAttack(t,1,state,u.name);}break;}
+    case "R18": case "taunt_reflect2": u.taunt=true;break;
+    case "R20": case "charge_minion": u.charge=true;break;
+    case "R21": case "look3": {const reveal=p.deck.splice(0,3);const chosen=rand(reveal);if(chosen)addToHand(state,side,chosen);p.deck.push(...reveal.filter(x=>x!==chosen));break;}
+    case "R22": case "summon_stormbird": spawn(state,side,"stormbird","rear");break;
+    case "R23": case "ancient_guard": u.taunt=true;break;
+    case "R25": case "star_carrier": draw(2);if(row==="rear")for(const t of ownUnits(state,side))healUnit(state,side,t,1);break;
+    case "E03": case "time_walker": if(p.pendingUnusedMana>0){draw();healUnit(state,side,u,2);}break;
+    case "E06": case "twilight_twin": if(row==="rear"){const t=rand(allies.sort((a,b)=>a.hp-b.hp));if(t)spawn(state,side,"illusion","rear");}break;
+    case "E10": case "doomsday_mail": {drawCard(state,1-side);draw();if(p.hand.length<state.players[1-side].hand.length)for(const t of enemyUnits(state,side)){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}break;}
+    case "L01": case "friend_L01": roarBuff(state,side,u,row);break;
+    case "L03": case "friend_L03": break;
+    case "L05": case "friend_L05": {const top=p.deck.shift();if(top){log(state,`덱 맨 위 공개: ${top.name}`);if(top.type==="주문")addToHand(state,side,top);else{u.maxHp+=2;u.hp+=2;p.deck.unshift(top);}}break;}
+    case "L07": case "friend_L07": if(p.hand.length<=2)draw();break;
+    case "L10": case "friend_L10": addToHand(state,side,{...TOKEN_CARDS.ramen,rarity:"토큰"});if(row==="rear")draw();break;
+    case "L14": case "friend_L14": {const t=randomAlly();if(t){healUnit(state,side,t,2);buffAttack(t,1,state,u.name);}break;}
+    default: break;
+  }
+  cleanupDeaths(state,side);
+}
+function roarBuff(state,side,u,row) {
+  const p=state.players[side];
+  const pos=positionOf(p,u.iid);
+  const targets=row==="front" ? p.board.front.filter(x=>x&&x.iid!==u.iid) :
+    ["front","rear"].flatMap(r=>p.board[r].map((x,i)=>x&&r===row&&Math.abs(i-(pos?.index??0))===1?x:null).filter(Boolean));
+  for(const t of targets)buffAttack(t,1,state,u.name);
+}
+function startTurn(state,side) {
+  if(state.result)return;
+  const p=state.players[side];
+  state.current=side;
+  p.turnsTaken++;
+  p.moved=false;p.summonedThisTurn=0;p.spellsThisTurn=0;
+  for(const u of ownUnits(state,side))u.turnFlags={};
+  p.maxMana=Math.min(10,p.maxMana+1+(p.extraManaCap?1:0));p.extraManaCap=false;
+  p.mana=p.maxMana;
+  if(p.pendingPenalty){p.mana=Math.max(0,p.mana-2);p.pendingPenalty=false;}
+  if(p.pendingDebt){p.mana=Math.max(0,p.mana-p.pendingDebt);p.pendingDebt=0;}
+  if(p.pendingBonus){p.tempMana++;p.mana++;p.pendingBonus=false;}
+  for(const u of ownUnits(state,side)) {
+    if(u.effect==="L06"||u.effect==="friend_L06") {
+      const n=u.turnFlags.flip?1:0;u.turnFlags.flip=!u.turnFlags.flip;
+      if(u.row==="front"){if(n===0)buffAttack(u,1,state,u.name);else buffHealth(u,1);}
+      else {if(n===0)buffHealth(u,1);else buffAttack(u,1,state,u.name);}
+    }
+    if(u.effect==="E07"||u.effect==="mountain_bell") if(p.board.front.every(x=>!x))spawn(state,side,"rockguard","front");
+    if(u.effect==="R19"||u.effect==="turnstart_heal_all") if(p.board.rear.filter(Boolean).length>=2)for(const t of ownUnits(state,side))healUnit(state,side,t,1);
+  }
+  if(p.turnsTaken>1)drawCard(state,side);
+  if(side!==state.first&&p.turnsTaken===1)addToHand(state,side,{...TOKEN_CARDS.shard,rarity:"토큰"});
+  state.phase="resource";
+  state.turnSeconds=75;state.turnStartedAt=Date.now();
+  log(state,`${p.name} ${p.turnsTaken}번째 턴 — 자원 운용을 선택하세요.`);
+}
+export function chooseResource(state,choice) {
+  if(state.phase!=="resource")return false;
+  const p=state.players[state.current];
+  if(choice==="reserve"&&p.mana<1)return false;
+  p.choice=choice;
+  if(choice==="burst"){p.mana+=2;p.tempMana+=2;p.pendingPenalty=true;}
+  if(choice==="reserve"){p.mana-=1;p.pendingBonus=true;}
+  state.phase="action";log(state,`자원 운용: ${({stable:"안정 운용",burst:"몰아쓰기",reserve:"비축"})[choice]}`);
+  return true;
+}
+function isLegalSlot(p,row,index) { return ["front","rear"].includes(row)&&index>=0&&index<3&&!p.board[row][index]; }
+export function canPlayCard(state,side,card,row,index) {
+  const p=state.players[side];
+  if(state.phase!=="action"||state.current!==side||!card)return false;
+  const cost=Math.max(0,card.cost-(card.type==="주문"?p.nextSpellDiscount:0));
+  if(p.mana<cost)return false;
+  if(card.type==="하수인")return isLegalSlot(p,row,index);
+  return true;
+}
+export function playCard(state,side,handIndex,row,index,target=null) {
+  if(state.phase!=="action"||state.current!==side)return false;
+  const p=state.players[side],card=p.hand[handIndex];
+  if(!card)return false;
+  const cost=Math.max(0,card.cost-(card.type==="주문"?p.nextSpellDiscount:0));
+  if(p.mana<cost)return false;
+  if(card.type==="하수인"&&!isLegalSlot(p,row,index))return false;
+  if(card.type==="주문"&&needsTarget(card.effect)&&!target)return false;
+  p.mana-=cost;
+  p.hand.splice(handIndex,1);state.totalActions++;
+  if(card.type==="하수인") {
+    const u=makeMinion(card,state.turn);setUnit(p,row,index,u);p.summonedThisTurn++;
+    log(state,`${card.name} 소환 (${rowName(row)})`);
+    if(card.special&&card.quote)log(state,`“${card.quote}”`);
+    summonEffect(state,side,u,row);
+  } else {
+    log(state,`${card.name} 사용`);
+    applySpell(state,side,card,target);
+  }
+  checkGameOver(state);
+  return true;
+}
+function needsTarget(effect) {
+  return ["shield","swap","damage2","damage3_restricted","heal3","weaken_front","damage2_freeze","heal2","buff2","call_front","damage3_rear4","damage3","damage","heal","move_draw","ally_fights","damage2_target","damage3_target"].includes(effect);
+}
+function applySpell(state,side,card,target) {
+  const p=state.players[side],e=1-side;
+  const own=ownUnits(state,side),enemies=enemyUnits(state,side);
+  const getTarget=()=>target?.side===side?findUnit(state,side,target.iid):findUnit(state,e,target?.iid);
+  const f=getTarget(),u=f?.unit;
+  const randomEnemyTarget=()=>{const x=rand(enemies);return x?findUnit(state,e,x.iid):null;};
+  const randomAlly=()=>rand(own);
+  const draw=n=>{for(let i=0;i<n;i++)drawCard(state,side);};
+  const healAll=(units,amount)=>units.forEach(x=>healUnit(state,side,x,amount));
+  const spellCountBefore=p.spellsThisTurn;
+  p.spellsThisTurn++;
+  if(p.nextSpellDiscount>0){p.nextSpellDiscount=0;}
+  switch(card.effect) {
+    case "shield": if(u&&f)u.shield=true;break;
+    case "swap": if(u&&f){const pos=f;const opposite=pos.row==="front"?"rear":"front";const idx=firstEmpty(p,opposite);if(idx>=0){p.board[pos.row][pos.index]=null;p.board[opposite][idx]=u;u.movedTurn=state.turn;}}break;
+    case "damage2": if(u&&f&&f.side!==side)damageUnit(state,e,u,2,side);break;
+    case "damage3_restricted": if(u&&f&&f.side!==side&&!(p.board.rear.some(Boolean)&&false))damageUnit(state,e,u,3,side);else if(!p.board.rear.some(Boolean)){log(state,"후열이 비어 있어 적 하수인만 지정할 수 있습니다.");}break;
+    case "heal3": if(u&&f&&f.side===side)healUnit(state,side,u,3);break;
+    case "heal2": if(u&&f&&f.side===side)healUnit(state,side,u,2);break;
+    case "weaken_front": if(u&&f&&f.side!==side&&f.row==="front")u.atk=Math.max(0,u.atk-1);break;
+    case "spell_ember": if(u&&f&&f.side!==side)damageUnit(state,e,u,spellCountBefore>0?2:1,side);break;
+    case "buff2": if(u&&f&&f.side===side)buffAttack(u,2,state,card.name);break;
+    case "call_front": if(u&&f&&f.side===side&&f.row==="rear"){const index=firstEmpty(p,"front");if(index>=0){p.board.rear[f.index]=null;p.board.front[index]=u;buffAttack(u,1,state,card.name);u.movedTurn=state.turn;}}break;
+    case "summon_two_apprentices": spawn(state,side,"apprentice","front");spawn(state,side,"apprentice","front");break;
+    case "mana2_debt1": p.mana+=2;p.tempMana+=2;p.pendingDebt=1;break;
+    case "draw_conditional": draw(1);if(p.board.rear.some(Boolean)){draw(1);if(p.deck.length){const c=p.deck.shift();p.deck.push(c);}}break;
+    case "damage2_freeze": if(u&&f&&f.side!==side){damageUnit(state,e,u,2,side);u.turnFlags.frozen=true;}break;
+    case "move_draw": if(u&&f&&f.side===side){const from=f.row, to=from==="front"?"rear":"front",idx=firstEmpty(p,to);if(idx>=0){p.board[from][f.index]=null;p.board[to][idx]=u;u.movedTurn=state.turn;draw(1);}}break;
+    case "ally_fights": if(u&&f&&f.side===side&&f.row==="front"){const t=randomEnemyTarget();if(t){damageUnit(state,e,t.unit,3,side);}}break;
+    case "damage3_rear4": if(u&&f&&f.side!==side)damageUnit(state,e,u,f.row==="rear"?4:3,side);break;
+    case "heal_front_all2": healAll(p.board.front.filter(Boolean),2);break;
+    case "aoe1_or2": for(const t of enemies){const x=findUnit(state,e,t.iid);if(x)damageUnit(state,e,x.unit,p.board.rear.filter(Boolean).length>=2?2:1,side);}break;
+    case "draw2_mana_minus1": draw(2);p.mana=Math.max(0,p.mana-1);break;
+    case "ramen": if(u&&f&&f.side===side){healUnit(state,side,u,2);if(own.some(x=>x.effect==="L10"&&x.row==="rear"))draw(1);}break;
+    case "notes": draw(1);break;
+    case "mana1": p.mana++;p.tempMana++;break;
+    default: draw(1);break;
+  }
+  // Global spell triggers, bounded per turn as defined.
+  for(const x of ownUnits(state,side)) {
+    if((x.effect==="C24"||x.effect==="first_spell_draw")&&!x.turnFlags.spellDraw){x.turnFlags.spellDraw=true;draw(1);}
+    if((x.effect==="C26"||x.effect==="spell_ping")&&!x.turnFlags.spellPing){x.turnFlags.spellPing=true;const t=randomEnemyTarget();if(t)damageUnit(state,e,t.unit,1,side);}
+    if((x.effect==="R05"||x.effect==="spell_random_heal")&&(x.turnFlags.spellHeal??0)<2){x.turnFlags.spellHeal=(x.turnFlags.spellHeal??0)+1;const t=randomAlly();if(t)healUnit(state,side,t,1);}
+    if((x.effect==="E08"||x.effect==="whiteforge")&&(x.turnFlags.forgePing??0)<3){x.turnFlags.forgePing=(x.turnFlags.forgePing??0)+1;const t=randomEnemyTarget();if(t)damageUnit(state,e,t.unit,1,side);}
+    if(x.effect==="L04"||x.effect==="friend_L04"){x.turnFlags.spells=(x.turnFlags.spells??0)+1;if(x.turnFlags.spells>=2&&!x.turnFlags.transformed){x.turnFlags.transformed=true;transform(x,"최종화 태윤",4,5,x.effect,state);}}
+  }
+  cleanupDeaths(state,side);
+}
+export function legalTargets(state,side,attackerIid) {
+  const found=findUnit(state,side,attackerIid);
+  if(!found)return [];
+  const a=found.unit,enemy=allUnits(state,1-side);
+  if(a.summonedTurn===state.turn&&!a.charge)return [];
+  if(a.movedTurn===state.turn||a.attackedTurn===state.turn)return [];
+  if(found.row==="rear"&&!a.ranged)return [];
+  const taunts=enemy.filter(x=>x.taunt&&!x.stealth);
+  if(taunts.length)return taunts.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
+  let allowed=enemy.filter(x=>!x.stealth);
+  const front=allowed.filter(x=>x.row==="front");
+  if(!a.ranged&&front.length)allowed=front;
+  if(a.ranged&& !a.tags?.includes("모든열") && !a.canAttackHero) { /* ranged can target either row */ }
+  if(!allowed.length&&enemy.length===0)return [{kind:"hero",side:1-side}];
+  return allowed.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
+}
+export function attack(state,side,attackerIid,targetRef) {
+  if(state.phase!=="action"||state.current!==side)return false;
+  const found=findUnit(state,side,attackerIid);if(!found)return false;
+  const a=found.unit,legal=legalTargets(state,side,attackerIid);
+  if(!legal.some(t=>t.kind===targetRef.kind&&(t.kind==="hero"||t.iid===targetRef.iid)))return false;
+  if(targetRef.kind==="hero") { damageHero(state,1-side,a.atk);a.attackedTurn=state.turn; }
+  else {
+    const target=findUnit(state,1-side,targetRef.iid);if(!target)return false;
+    const atkA=a.atk,atkB=target.unit.atk;
+    damageUnit(state,1-side,target.unit,atkA,side,{sourceIid:a.iid});
+    damageUnit(state,side,a,atkB,1-side,{sourceIid:target.unit.iid});
+    a.attackedTurn=state.turn;
+    if(a.stealth)a.stealth=false;
+    if(target.unit.hp<=0) {
+      if(a.effect==="C32"||a.effect==="kill_heal2")healUnit(state,side,a,2);
+      if(a.effect==="E04"||a.effect==="hydra_kill"){const other=rand(enemyUnits(state,side).filter(x=>x.iid!==target.unit.iid));if(other){const f=findUnit(state,1-side,other.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}}
+      if(a.effect==="L12"&&a.row==="front"&&!a.turnFlags.extraAttack){a.turnFlags.extraAttack=true;a.attackedTurn=0;}
+    }
+    if(target.unit.effect==="R18"||target.unit.effect==="taunt_reflect2")damageUnit(state,side,a,2,1-side,{sourceIid:target.unit.iid});
+    if(target.unit.effect==="R06"||target.unit.effect==="ranged_freeze"||target.unit.effect==="R06")a.turnFlags.frozen=true;
+    if(a.effect==="L15"&&found.row==="front")healUnit(state,side,a,1);
+    if(a.effect==="L15"&&found.row==="rear")a.shield=true;
+    cleanupDeaths(state,side);
+  }
+  state.totalActions++;checkGameOver(state);return true;
+}
+export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
+  if(state.phase!=="action"||state.current!==side)return false;
+  const p=state.players[side],f=findUnit(state,side,iid);
+  if(!f||!isLegalSlot(p,toRow,toIndex)||f.unit.summonedTurn===state.turn||f.unit.attackedTurn===state.turn)return false;
+  if(!forced&&p.moved)return false;
+  const u=f.unit;
+  p.board[f.row][f.index]=null;p.board[toRow][toIndex]=u;u.movedTurn=state.turn;
+  if(!forced)p.moved=true;
+  if(u.effect==="C10"||u.effect==="move_hp"){if(!u.turnFlags.firstMove){u.turnFlags.firstMove=true;buffHealth(u,1);}}
+  if(u.effect==="C27"||u.effect==="move_heal_front"){const t=rand(p.board.front.filter(Boolean));if(t)healUnit(state,side,t,1);}
+  if(u.effect==="R02"||u.effect==="move_ping"){const e=rand(enemyUnits(state,side));if(e){const target=findUnit(state,1-side,e.iid);if(target)damageUnit(state,1-side,target.unit,1,side);}}
+  if(u.effect==="E01"||u.effect==="front_reposition"){if(toRow==="front"&&!u.turnFlags.reposition){u.turnFlags.reposition=true;buffAttack(u,2,state,u.name);}}
+  if((u.effect==="C34"||u.effect==="charge_on_front")&&toRow==="front")u.charge=true;
+  if(u.effect==="L11"||u.effect==="friend_L11"){} // row aura is recalculated by placement.
+  log(state,`${u.name}: ${rowName(f.row)} → ${rowName(toRow)}`);
+  cleanupDeaths(state,side);state.totalActions++;return true;
+}
+function endTurnEffects(state,side) {
+  const p=state.players[side];
+  for(const u of ownUnits(state,side)) {
+    const pos=positionOf(p,u.iid);if(!pos)continue;
+    u.row=pos.row;
+    if(u.effect==="S15"||u.effect==="rear_heal_ahead")if(pos.row==="rear"){const t=p.board.front[pos.index];if(t)healUnit(state,side,t,1);}
+    if(u.effect==="S16"||u.effect==="root_ambush"){if(pos.row==="rear")healUnit(state,side,u,1);}
+    if(u.effect==="C16"||u.effect==="spell_end_heal")if(p.spellsThisTurn>0)healUnit(state,side,u,1);
+    if(u.effect==="C21"||u.effect==="rear_ahead_temp_attack")if(pos.row==="rear"){const t=p.board.front[pos.index];if(t)buffAttack(t,1,state,u.name);}
+    if(u.effect==="C33"||u.effect==="taunt_shield_behind")if(pos.row==="front"){const t=p.board.rear[pos.index];if(t)t.shield=true;}
+    if(u.effect==="R11"||u.effect==="taunt_rear_heal")if(pos.row==="rear")healUnit(state,side,u,2);
+    if(u.effect==="R17"||u.effect==="low_hand_end_draw"){if(p.hand.length<=3&&!u.turnFlags.lowHandDraw){u.turnFlags.lowHandDraw=true;drawCard(state,side);}}
+    if(u.effect==="E05"||u.effect==="forgotten_librarian")if(p.hand.length<=2){const idx=p.deck.findIndex(c=>c.type==="주문"&&c.cost<=3);if(idx>=0){const c=p.deck.splice(idx,1)[0];addToHand(state,side,c);}}
+    if(u.effect==="L02"||u.effect==="friend_L02")if(pos.row==="rear"){drawCard(state,side);if(p.hand.length){const c=p.hand.pop();p.deck.push(c);}}
+    if(u.effect==="L09"||u.effect==="friend_L09"){const target=rand(ownUnits(state,side).filter(x=>x.iid!==u.iid).sort((a,b)=>a.hp-b.hp));if(target)healUnit(state,side,target,2);}
+    if(u.effect==="L16"||u.effect==="friend_L16")if(p.hand.length<=3)addToHand(state,side,{...TOKEN_CARDS.notes,rarity:"토큰"});
+    if(u.effect==="C06"||u.effect==="heal_trigger_hp"){} 
+    u.atk-=u.tempAtk;u.tempAtk=0;
+    if(u.turnFlags.frozen)u.turnFlags.frozen=false;
+    u.stealth = (u.effect==="R09"||u.effect==="stealth_rear") && pos.row==="rear";
+    if(u.effect==="S02"||u.effect==="starter_discount")p.nextSpellDiscount=0;
+  }
+  p.tempMana=0;
+}
+export function endTurn(state,side) {
+  if(state.phase!=="action"||state.current!==side)return false;
+  endTurnEffects(state,side);checkGameOver(state);if(state.result)return true;
+  state.players[side].turnsTaken++;
+  state.current=1-side;state.turn++;
+  startTurn(state,state.current);
+  return true;
+}
+export function surrender(state,side) {
+  if(state.result)return;
+  state.result={winner:1-side,draw:false,reason:"항복"};state.phase="result";log(state,`${state.players[side].name} 항복했습니다.`);
+}
+
+export function runAiTurn(state) {
+  const side=state.current,p=state.players[side];
+  if(side===state.human||state.result)return state;
+  if(state.phase==="resource") {
+    const maxCost=Math.max(0,...p.hand.map(c=>c.cost));
+    chooseResource(state, maxCost>=p.mana+2&&p.mana>=1?"reserve":maxCost>=p.mana+1?"burst":"stable");
+  }
+  if(state.phase!=="action")return state;
+  const difficulty=state.difficulty;
+  // Attacks first: remove a vulnerable taunt or threaten the hero.
+  let guard=0,acted=true;
+  while(acted&&guard++<20&&!state.result) {
+    acted=false;
+    for(const u of ownUnits(state,side)) {
+      const legal=legalTargets(state,side,u.iid);
+      if(!legal.length)continue;
+      let target=legal.find(t=>t.kind==="unit"&&findUnit(state,1-side,t.iid)?.unit.taunt);
+      if(!target&&legal.length)target=legal.find(t=>t.kind==="unit"&&findUnit(state,1-side,t.iid)?.unit.hp<=u.atk)||legal[0];
+      if(target){attack(state,side,u.iid,target);acted=true;break;}
+    }
+  }
+  if(state.result)return state;
+  // Play legal cards from lowest cost upward. The simple difficulty skips target optimization.
+  let plays=0;
+  while(plays++<12&&!state.result) {
+    const options=p.hand.map((c,i)=>({c,i})).filter(x=>p.mana>=x.c.cost).sort((a,b)=>a.c.cost-b.c.cost);
+    const candidate=options.find(x=>x.c.type==="하수인"&& (firstEmpty(p,"front")>=0||firstEmpty(p,"rear")>=0))
+      || options.find(x=>x.c.type==="주문");
+    if(!candidate)break;
+    const c=candidate.c;
+    if(c.type==="하수인") {
+      const row=firstEmpty(p,"front")>=0?"front":"rear",idx=firstEmpty(p,row);
+      playCard(state,side,candidate.i,row,idx);
+    } else {
+      let target=null;
+      if(needsTarget(c.effect)) {
+        const hostile=["damage2","damage3_restricted","weaken_front","damage2_freeze","spell_ember","damage3_rear4"].includes(c.effect);
+        const friendly=["shield","heal3","heal2","buff2","swap","call_front","move_draw"].includes(c.effect);
+        if(hostile){const t=rand(enemyUnits(state,side));target=t?{side:1-side,iid:t.iid}:null;}
+        if(friendly){const t=rand(ownUnits(state,side));target=t?{side,iid:t.iid}:null;}
+        if(!target)break;
+      }
+      playCard(state,side,candidate.i,null,null,target);
+    }
+  }
+  if(state.result)return state;
+  // One free movement if it creates a legal rear ranged attack next turn.
+  if(difficulty==="보통"&&!p.moved) {
+    const candidate=ownUnits(state,side).find(u=>u.row==="rear"&&u.effect==="C03"&&p.board.front.some(x=>!x));
+    if(candidate)moveMinion(state,side,candidate.iid,"front",firstEmpty(p,"front"));
+  }
+  endTurn(state,side);
+  return state;
+}
+
+export function stateSummary(state) {
+  return {
+    turn:state.turn,current:state.current,phase:state.phase,
+    players:state.players.map(p=>({name:p.name,hp:p.heroHp,mana:p.mana,maxMana:p.maxMana,hand:p.hand.length,deck:p.deck.length,front:p.board.front,rear:p.board.rear})),
+    result:state.result
+  };
+}
