@@ -91,7 +91,7 @@ function positionOf(p,iid) {
 }
 export function allUnits(state,side) {
   const p=state.players[side];
-  return ["front","rear"].flatMap(row=>p.board[row].map((u,index)=>u?{...u,row,index}:null).filter(Boolean));
+  return ["front","rear"].flatMap(row=>p.board[row].map((u,index)=>{if(!u)return null;u.row=row;u.index=index;return u;}).filter(Boolean));
 }
 function ownUnits(state,side) { return allUnits(state,side); }
 function enemyUnits(state,side) { return allUnits(state,1-side); }
@@ -100,7 +100,7 @@ export function findUnit(state,side,iid) {
   return pos ? {unit:p.board[pos.row][pos.index],side,row:pos.row,index:pos.index} : null;
 }
 function firstEmpty(p,row) { return p.board[row].findIndex(x=>!x); }
-function setUnit(p,row,index,unit) { p.board[row][index]=unit; }
+function setUnit(p,row,index,unit) { if(unit){unit.row=row;unit.index=index;} p.board[row][index]=unit; }
 function healUnit(state,side,unit,amount) {
   if(!unit||amount<=0||unit.hp<=0) return;
   const before=unit.hp;
@@ -123,15 +123,17 @@ function damageUnit(state, targetSide, target, amount, sourceSide, options={}) {
     target.shield=false; log(state,`${target.name} 보호막이 피해를 막았습니다.`); return false;
   }
   let reduce=target.damageReduction||0;
-  if(target.effect==="S06"&&target.row==="front"&&!target.turnFlags.firstDamage) {reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
-  if(target.effect==="L08"&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  if((target.effect==="front_reduce"||target.effect==="starter_wall")&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  if((target.effect==="friend_L08"||target.effect==="L08")&&target.row==="front"&&!target.turnFlags.firstDamage){reduce=Math.max(reduce,1);target.turnFlags.firstDamage=true;}
+  const targetPos=positionOf(state.players[targetSide],target.iid);
+  if(targetPos&&targetPos.row==="front"&&state.players[targetSide].board.front.some((ally,index)=>ally&&ally.iid!==target.iid&&ally.effect==="adjacent_reduce"&&Math.abs(index-targetPos.index)===1))reduce=Math.max(reduce,1);
   const actual=Math.max(0,amount-reduce);
   target.hp-=actual;
   if(target.stealth) target.stealth=false;
   log(state,`${target.name} 피해 ${actual} (체력 ${Math.max(0,target.hp)}/${target.maxHp})`);
   if(actual>0) {
-    if(target.effect==="L08"&&target.hp>0&&sourceSide!==targetSide) buffAttack(target,1,state,"재붕재붕 재원");
-    if(target.effect==="S19"&&sourceSide!==targetSide) {
+    if((target.effect==="friend_L08"||target.effect==="L08")&&target.hp>0&&sourceSide!==targetSide) buffAttack(target,1,state,"재붕재붕 재원");
+    if((target.effect==="reflect1"||target.effect==="S19")&&sourceSide!==targetSide) {
       const source=findUnit(state,sourceSide,options.sourceIid);
       if(source) damageUnit(state,sourceSide,source.unit,1,targetSide,{});
     }
@@ -407,6 +409,7 @@ export function legalTargets(state,side,attackerIid) {
   if(!found)return [];
   const a=found.unit,enemy=allUnits(state,1-side);
   if(a.summonedTurn===state.turn&&!a.charge)return [];
+  if(a.turnFlags?.frozen)return [];
   if(a.movedTurn===state.turn||a.attackedTurn===state.turn)return [];
   if(found.row==="rear"&&!a.ranged)return [];
   const taunts=enemy.filter(x=>x.taunt&&!x.stealth);
@@ -437,7 +440,7 @@ export function attack(state,side,attackerIid,targetRef) {
       if(a.effect==="L12"&&a.row==="front"&&!a.turnFlags.extraAttack){a.turnFlags.extraAttack=true;a.attackedTurn=0;}
     }
     if(target.unit.effect==="R18"||target.unit.effect==="taunt_reflect2")damageUnit(state,side,a,2,1-side,{sourceIid:target.unit.iid});
-    if(target.unit.effect==="R06"||target.unit.effect==="ranged_freeze"||target.unit.effect==="R06")a.turnFlags.frozen=true;
+    if(a.effect==="ranged_freeze")target.unit.turnFlags.frozen=true;
     if(a.effect==="L15"&&found.row==="front")healUnit(state,side,a,1);
     if(a.effect==="L15"&&found.row==="rear")a.shield=true;
     cleanupDeaths(state,side);
@@ -450,7 +453,7 @@ export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
   if(!f||!isLegalSlot(p,toRow,toIndex)||f.unit.summonedTurn===state.turn||f.unit.attackedTurn===state.turn)return false;
   if(!forced&&p.moved)return false;
   const u=f.unit;
-  p.board[f.row][f.index]=null;p.board[toRow][toIndex]=u;u.movedTurn=state.turn;
+  p.board[f.row][f.index]=null;p.board[toRow][toIndex]=u;u.row=toRow;u.index=toIndex;u.movedTurn=state.turn;
   if(!forced)p.moved=true;
   if(u.effect==="C10"||u.effect==="move_hp"){if(!u.turnFlags.firstMove){u.turnFlags.firstMove=true;buffHealth(u,1);}}
   if(u.effect==="C27"||u.effect==="move_heal_front"){const t=rand(p.board.front.filter(Boolean));if(t)healUnit(state,side,t,1);}
