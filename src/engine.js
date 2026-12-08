@@ -274,8 +274,8 @@ function summonEffect(state,side,u,row) {
     case "R22": case "summon_stormbird": spawn(state,side,"stormbird","rear");break;
     case "R23": case "ancient_guard": u.taunt=true;break;
     case "R25": case "star_carrier": draw(2);if(row==="rear")for(const t of ownUnits(state,side))healUnit(state,side,t,1);break;
-    case "E03": case "time_walker": if(p.pendingUnusedMana>0){draw();healUnit(state,side,u,2);}break;
-    case "E06": case "twilight_twin": if(row==="rear"){const t=rand([...allies].sort((a,b)=>a.hp-b.hp));const copy=t?spawn(state,side,"illusion","rear"):null;if(copy&&t){copy.name=t.name;copy.mimic=t.iid;}}break;
+    case "E03": case "time_walker": if(p.pendingUnusedMana>0){draw();healUnit(state,side,u,2);p.pendingUnusedMana=0;}break;
+    case "E06": case "twilight_twin": if(row==="rear"){const t=[...allies].sort((a,b)=>a.hp-b.hp)[0];const copy=t?spawn(state,side,"illusion","rear"):null;if(copy&&t){copy.name=t.name;copy.mimic=t.iid;}}break;
     case "E10": case "doomsday_mail": {drawCard(state,1-side);draw();if(p.hand.length<state.players[1-side].hand.length)for(const t of enemyUnits(state,side)){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}break;}
     case "L01": case "friend_L01": roarBuff(state,side,u,row);break;
     case "L03": case "friend_L03": break;
@@ -313,7 +313,7 @@ function startTurn(state,side) {
   p.mana=p.maxMana;
   if(p.pendingPenalty){p.mana=Math.max(0,p.mana-2);p.pendingPenalty=false;}
   if(p.pendingDebt){p.mana=Math.max(0,p.mana-p.pendingDebt);p.pendingDebt=0;}
-  if(p.pendingBonus){p.tempMana++;p.mana++;p.pendingBonus=false;}
+  if(p.pendingBonus){p.tempMana++;p.mana++;p.pendingBonus=false;notifyManaGain(state,side,1);}
   for(const u of ownUnits(state,side)) {
     if(u.effect==="L06"||u.effect==="friend_L06") {
       const n=u.flipNext?1:0;u.flipNext=!u.flipNext;
@@ -411,7 +411,7 @@ function applySpell(state,side,card,target) {
     case "draw2_mana_minus1": draw(2);p.mana=Math.max(0,p.mana-1);break;
     case "ramen": if(u&&f&&f.side===side){healUnit(state,side,u,2);if(own.some(x=>x.effect==="L10"&&x.row==="rear"))draw(1);}break;
     case "notes": draw(1);break;
-    case "mana1": p.mana++;p.tempMana++;break;
+    case "mana1": p.mana++;p.tempMana++;notifyManaGain(state,side,1);break;
     default: draw(1);break;
   }
   // Global spell triggers, bounded per turn as defined.
@@ -446,7 +446,7 @@ function effectiveTaunt(state,side,unit) {
   if(!pos)return false;
   if(unit.effect==="taunt_shield_behind"&&pos.row==="front")return true;
   if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="front")return true;
-  if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="rear"&&p.board.front[pos.index])return true;
+  
   if(pos.row==="front"&&(p.board.rear[pos.index]?.effect==="friend_L13"||p.board.rear[pos.index]?.effect==="double_gate"))return true;
   return false;
 }
@@ -534,6 +534,7 @@ function endTurnEffects(state,side) {
     if(u.effect==="S02"||u.effect==="starter_discount")p.nextSpellDiscount=0;
   }
   if(p.turnsTaken===1){const shard=p.hand.findIndex(c=>c.id==="T08");if(shard>=0){const expired=p.hand.splice(shard,1)[0];log(state,`${expired.name} 효과가 만료되었습니다.`);}}
+  p.pendingUnusedMana=p.mana;
   p.tempMana=0;
 }
 export function endTurn(state,side) {
