@@ -129,7 +129,7 @@ function resolveDamageTriggers(state,targetSide,target,actual,sourceSide,options
   }
   if((target.effect==="friend_L08"||target.effect==="L08")&&target.hp>0&&(target.turnFlags.wounded??0)<2) {
     target.turnFlags.wounded=(target.turnFlags.wounded??0)+1;
-    buffAttack(target,1,state,"재붕재붕 재원");
+    buffAttackPermanent(target,1,state,"재붕재붕 재원");
   }
   if((target.effect==="S19"||(target.effect==="reflect1"&&targetPos?.row==="front"))&&sourceSide!==targetSide) {
     const source=findUnit(state,sourceSide,options.sourceIid);
@@ -166,6 +166,11 @@ function damageUnit(state,targetSide,target,amount,sourceSide,options={}) {
 function buffAttack(unit,n,state,who="효과") {
   if(!unit||!Number.isFinite(n)) return;
   unit.atk+=n; unit.tempAtk+=n; log(state,`${who}: ${unit.name} 공격력 ${n>0?"+":""}${n}`);
+}
+function buffAttackPermanent(unit,n,state,who="효과") {
+  if(!unit||!Number.isFinite(n))return;
+  unit.atk+=n;
+  log(state,`${who}: ${unit.name} 공격력 ${n>0?"+":""}${n}`);
 }
 function buffHealth(unit,n) {
   if(!unit||n<=0)return;
@@ -268,7 +273,7 @@ function summonEffect(state,side,u,row) {
     case "S02": case "starter_discount": p.nextSpellDiscount=1; p.spellDiscountExpires=true; break;
     case "S03": case "starter_bell": {const x=randomAlly();if(x)buffAttack(x,1,state,u.name);break;}
     case "S06": case "front_reduce": break;
-    case "S07": case "low_hand": if(p.hand.length<=2)buffAttack(u,1,state,u.name);break;
+    case "S07": case "low_hand": if(p.hand.length<=2)buffAttackPermanent(u,1,state,u.name);break;
     case "S08": case "reveal_spell": {const top=p.deck.shift();if(top){log(state,`덱 맨 위 공개: ${top.name}`);if(top.type==="주문")addToHand(state,side,top);else p.deck.push(top);}break;}
     case "S11": case "weaken_front": {const t=rand(enemyUnits(state,side).filter(x=>x.row==="front"));if(t)t.atk-=1;break;}
     case "S12": case "herbalist": healRandom(row==="rear"?3:2);break;
@@ -278,10 +283,10 @@ function summonEffect(state,side,u,row) {
     case "S19": case "reflect1": break;
     case "S20": case "summon_random2": if(enemies.length){const t=randomEnemyUnit();if(t)damageUnit(state,1-side,t.unit,2,side);}break;
     case "S21": case "draw1": draw();break;
-    case "C02": case "empty_front_buff": if(!enemyUnits(state,side).some(x=>x.row==="front"))buffAttack(u,1,state,u.name);break;
+    case "C02": case "empty_front_buff": if(!enemyUnits(state,side).some(x=>x.row==="front"))buffAttackPermanent(u,1,state,u.name);break;
     case "C03": case "ranged_if_rear": break;
     case "C04": case "gain_mana1": p.tempMana++;p.mana++;notifyManaGain(state,side,1);break;
-    case "C05": case "front_attack": if(row==="front")buffAttack(u,1,state,u.name);break;
+    case "C05": case "front_attack": if(row==="front")buffAttackPermanent(u,1,state,u.name);break;
     case "C08": case "taunt_front": break;
     case "C09": case "heal_mech": {const t=allies.find(x=>x.tags?.includes("기계"));if(t)healUnit(state,side,t,1);break;}
     case "C12": case "discount_spell": p.nextSpellDiscount=1;break;
@@ -289,15 +294,15 @@ function summonEffect(state,side,u,row) {
     case "C15": case "reveal_hand_spell": {const t=rand(p.hand);if(t){log(state,`손패 공개: ${t.name}`);if(t.type==="주문")draw();}break;}
     case "C18": case "reveal_minion": {const top=p.deck[0];if(top){log(state,`덱 맨 위 공개: ${top.name}`);if(top.type==="하수인"){p.deck.shift();addToHand(state,side,top);}}break;}
     case "C20": case "summon_heal2": healRandom(2);break;
-    case "C23": case "summon_weaken": {const t=rand(enemies);if(t){const found=findUnit(state,1-side,t.iid);if(found)found.unit.atk--; }break;}
-    case "C25": case "row_stat": if(row==="front")buffAttack(u,1,state,u.name);else buffHealth(u,1);break;
+    case "C23": case "summon_weaken": {const t=rand(enemies);if(t){const found=findUnit(state,1-side,t.iid);if(found)buffAttack(found.unit,-1,state,u.name);}break;}
+    case "C25": case "row_stat": if(row==="front")buffAttackPermanent(u,1,state,u.name);else buffHealth(u,1);break;
     case "C31": case "ranged_ping_rear": u.ranged=true; {const t=rand(enemies.filter(x=>x.row==="rear"));if(t){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}}break;
     case "next_max_mana": p.extraManaCap=true;break;
     case "heal_all_rear": for(const t of ownUnits(state,side).filter(x=>x.row==="rear"))healUnit(state,side,t,1);break;
     case "C33": case "taunt_shield_behind": break;
     case "C35": case "summon_front2": {const front=enemies.filter(x=>x.row==="front");if(front.length>=2){const t=rand(front);const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,2,side);}break;}
     case "R01": case "double_gate": break;
-    case "R03": case "copy_ally_attack": {const t=randomAlly();if(t)u.atk=t.atk;break;}
+    case "R03": case "copy_ally_attack": {const t=randomAlly();if(t)buffAttack(u,t.atk-u.atk,state,u.name);break;}
     case "R04": case "rune_pouch": p.mana++;p.tempMana++;notifyManaGain(state,side,1);if(p.choice==="burst")draw();break;
     case "R07": case "reveal_spell_discount": {const t=p.hand.find(c=>c.type==="주문");if(t){log(state,`주문 공개: ${t.name}`);t.cost=Math.max(0,t.cost-1);}break;}
     case "R08": case "neighbor_charge": for(const t of allies.filter(x=>Math.abs((positionOf(p,x.iid)?.index??9)-(positionOf(p,u.iid)?.index??0))===1))t.charge=true;break;
@@ -557,7 +562,10 @@ export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
   if(u.effect==="front_hp"){if(f.row==="front"&&toRow==="rear"){u.maxHp=Math.max(1,u.maxHp-1);u.hp=Math.min(u.hp,u.maxHp);}else if(f.row==="rear"&&toRow==="front"){u.maxHp++;u.hp++;}}
   if(u.effect==="C27"||u.effect==="move_heal_front"){const t=rand(p.board.front.filter(Boolean));if(t)healUnit(state,side,t,1);}
   if(u.effect==="R02"||u.effect==="move_ping"){const e=rand(enemyUnits(state,side));if(e){const target=findUnit(state,1-side,e.iid);if(target)damageUnit(state,1-side,target.unit,1,side);}}
-  if(u.effect==="E01"||u.effect==="front_reposition"){if(toRow==="front"&&!u.turnFlags.reposition){u.turnFlags.reposition=true;buffAttack(u,2,state,u.name);}}
+  if(toRow==="front") {
+    const commander=ownUnits(state,side).find(unit=>unit.iid!==u.iid&&(unit.effect==="front_reposition"||unit.effect==="E01")&&!unit.turnFlags.reposition);
+    if(commander){commander.turnFlags.reposition=true;buffAttack(u,2,state,commander.name);}
+  }
   if((u.effect==="C34"||u.effect==="charge_on_front")&&toRow==="front")u.charge=true;
   if(u.effect==="R09"||u.effect==="stealth_rear"||u.effect==="friend_L15")u.stealth=toRow==="rear";
   log(state,`${u.name}: ${rowName(f.row)} → ${rowName(toRow)}`);
