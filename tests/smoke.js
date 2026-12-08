@@ -106,7 +106,7 @@ for (let n = 0; n < 8; n++) {
   state.players[enemy].board.front[0] = {iid:"front-target",name:"전열 표적",atk:0,hp:5,maxHp:5,taunt:false,stealth:false,turnFlags:{}};
   state.players[enemy].board.rear[0] = {iid:"rear-target",name:"후열 표적",atk:0,hp:5,maxHp:5,taunt:false,stealth:false,turnFlags:{}};
   endTurn(state, side);
-  chooseResource(state, enemy, "stable");
+  chooseResource(state, "stable");
   endTurn(state, enemy);
   chooseResource(state, "stable");
   const legal = legalTargets(state, side, ranged.iid);
@@ -128,7 +128,7 @@ for (let n = 0; n < 8; n++) {
   const attacker = p.board.front[0];
   state.players[enemy].board.front[0] = {iid:"hp-target",name:"체력 표적",atk:0,hp:6,maxHp:6,taunt:false,stealth:false,turnFlags:{}};
   endTurn(state, side);
-  chooseResource(state, enemy, "stable");
+  chooseResource(state, "stable");
   endTurn(state, enemy);
   chooseResource(state, "stable");
   assert.equal(attack(state, side, attacker.iid, {kind:"unit",iid:"hp-target"}), true);
