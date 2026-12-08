@@ -493,13 +493,13 @@ export function effectiveAttack(state,side,unit) {
   }
   return attack;
 }
-function effectiveRanged(state,side,unit) {
+export function effectiveRanged(state,side,unit) {
   const pos=positionOf(state.players[side],unit.iid);
   if(unit.ranged)return true;
   if(!pos)return false;
   return (unit.effect==="ranged_if_rear"||unit.effect==="friend_L12")&&pos.row==="rear";
 }
-function effectiveTaunt(state,side,unit) {
+export function effectiveTaunt(state,side,unit) {
   const p=state.players[side],pos=positionOf(p,unit.iid);
   if(unit.taunt)return true;
   if(!pos)return false;
