@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { CARDS, STARTER_DECK, PACK_CARDS, CARD_BY_ID } from "../src/cards.js";
-import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn, playCard, legalTargets, attack, moveMinion } from "../src/engine.js";
+import { createMatch, prepareOpeningHands, replaceCards, chooseResource, endTurn, playCard, legalTargets, attack, moveMinion, effectiveTaunt } from "../src/engine.js";
 
 assert.equal(CARDS.length, 122, "전체 카드는 122종이어야 합니다.");
 assert.equal(PACK_CARDS.length, 101, "팩 카드는 101종이어야 합니다.");
@@ -56,7 +56,7 @@ for (let n = 0; n < 12; n++) {
   state.players[firstSide].hand = [{ ...CARD_BY_ID.S01, iid: "smoke-test-card" }];
   assert.equal(playCard(state, firstSide, 0, "front", 0), true, "하수인을 유효한 전열 슬롯에 소환할 수 있어야 합니다.");
   const summoned = state.players[firstSide].board.front[0];
-  assert.equal(summoned.taunt, true, "전열 성벽 견습병은 도발을 얻어야 합니다.");
+  assert.equal(effectiveTaunt(state, firstSide, summoned), true, "전열 성벽 견습병은 도발 판정을 받아야 합니다.");
   assert.equal(legalTargets(state, firstSide, summoned.iid).length, 0, "돌진이 없는 하수인은 소환된 턴에 공격할 수 없어야 합니다.");
 
   endTurn(state, firstSide);
