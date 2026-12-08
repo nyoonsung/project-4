@@ -352,7 +352,7 @@ export function playCard(state,side,handIndex,row,index,target=null) {
   return true;
 }
 function needsTarget(effect) {
-  return ["shield","swap","damage2","damage3_restricted","heal3","weaken_front","damage2_freeze","heal2","buff2","call_front","damage3_rear4","damage3","damage","heal","move_draw","ally_fights","damage2_target","damage3_target"].includes(effect);
+  return ["shield","swap","damage2","damage3_restricted","spell_ember","heal3","weaken_front","damage2_freeze","heal2","buff2","call_front","damage3_rear4","damage3","damage","heal","move_draw","ally_fights","damage2_target","damage3_target"].includes(effect);
 }
 function applySpell(state,side,card,target) {
   const p=state.players[side],e=1-side;
