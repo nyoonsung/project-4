@@ -470,3 +470,16 @@ body:before{
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+.hero-info{min-width:0;flex:1}
+.opponent-meta{display:flex;gap:10px;align-items:center;margin-top:3px;color:#b9b19e;font-size:8px;white-space:nowrap}
+.opponent-hand{color:#e5c789;letter-spacing:.08em}
+.opponent-hand b{font-weight:700;color:#f4dfb5;letter-spacing:0}
+.choice-heading{grid-column:1/-1;text-align:center;padding:2px 4px 5px}
+.choice-heading b{display:block;color:#f0d9a8;font-family:"Noto Serif KR",serif;font-size:13px}
+.choice-heading small{display:block;color:#b8b09e;font-size:10px;margin-top:3px}
+@media(max-width:680px){
+ .opponent-meta{gap:5px;font-size:7px}
+ .choice-heading b{font-size:12px}
+ .choice-heading small{font-size:9px}
+}
