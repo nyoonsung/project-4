@@ -133,7 +133,7 @@ function resolveDamageTriggers(state,targetSide,target,actual,sourceSide,options
     target.turnFlags.wounded=(target.turnFlags.wounded??0)+1;
     buffAttackPermanent(target,1,state,"재붕재붕 재원");
   }
-  if((target.effect==="S19"||(target.effect==="reflect1"&&targetPos?.row==="front"))&&sourceSide!==targetSide) {
+  if(options.combat&&(target.effect==="S19"||(target.effect==="reflect1"&&targetPos?.row==="front"))&&sourceSide!==targetSide) {
     const source=findUnit(state,sourceSide,options.sourceIid);
     if(source)damageUnit(state,sourceSide,source.unit,1,targetSide,{});
   }
@@ -277,7 +277,7 @@ function summonEffect(state,side,u,row) {
     case "S06": case "front_reduce": break;
     case "S07": case "low_hand": if(p.hand.length<=2)buffAttackPermanent(u,1,state,u.name);break;
     case "S08": case "reveal_spell": {const top=p.deck.shift();if(top){log(state,`덱 맨 위 공개: ${top.name}`);if(top.type==="주문")addToHand(state,side,top);else p.deck.push(top);}break;}
-    case "S11": case "weaken_front": {const t=rand(enemyUnits(state,side).filter(x=>x.row==="front"));if(t)t.atk-=1;break;}
+    case "S11": case "weaken_front": {const t=rand(enemyUnits(state,side).filter(x=>x.row==="front"));if(t)buffAttack(t,-Math.min(1,t.atk),state,u.name);break;}
     case "S12": case "herbalist": healRandom(row==="rear"?3:2);break;
     case "S14": case "death_hero1": break;
     case "S15": case "rear_heal_ahead": break;
@@ -369,7 +369,7 @@ function startTurn(state,side) {
       else {if(n===0)buffHealth(u,1);else buffAttack(u,1,state,u.name);}
     }
     if(u.effect==="E07"||u.effect==="mountain_bell") if(p.board.front.every(x=>!x))spawn(state,side,"rockguard","front");
-    if(u.effect==="L03"||u.effect==="friend_L03")if(state.turn>u.summonedTurn&&!u.turnFlags.transformed){u.turnFlags.transformed=true;transform(u,"5분 뒤 출발 태완",4,3,u.effect,state);u.charge=true;}
+    if((u.effect==="L03"||u.effect==="friend_L03")&&state.turn>u.summonedTurn&&!u.transformedOnce){u.transformedOnce=true;transform(u,"5분 뒤 출발 태완",4,3,u.effect,state);u.charge=true;}
     if(u.effect==="R19"||u.effect==="turnstart_heal_all") if(p.board.rear.filter(Boolean).length>=2)for(const t of ownUnits(state,side))healUnit(state,side,t,1);
   }
   if(side!==state.first&&p.turnsTaken===1)addToHand(state,side,{...TOKEN_CARDS.shard,rarity:"토큰"});
@@ -387,6 +387,7 @@ export function chooseResource(state,choice) {
   if(choice==="burst"){p.mana+=2;p.tempMana+=2;p.pendingPenalty=true;notifyManaGain(state,state.current,2);}
   if(choice==="reserve"){p.mana-=1;p.pendingBonus=true;}
   if(p.turnsTaken>1)drawCard(state,state.current);
+  if(state.result){state.phase="result";return true;}
   state.phase="action";log(state,`자원 운용: ${({stable:"안정 운용",burst:"몰아쓰기",reserve:"비축"})[choice]}`);
   return true;
 }
@@ -479,7 +480,7 @@ function applySpell(state,side,card,target) {
     if((x.effect==="C26"||x.effect==="spell_ping")&&!x.turnFlags.spellPing){x.turnFlags.spellPing=true;const t=randomEnemyTarget();if(t)damageUnit(state,e,t.unit,1,side);}
     if((x.effect==="R05"||x.effect==="spell_random_heal")&&(x.turnFlags.spellHeal??0)<2){x.turnFlags.spellHeal=(x.turnFlags.spellHeal??0)+1;const t=randomAlly();if(t)healUnit(state,side,t,1);}
     if((x.effect==="E08"||x.effect==="whiteforge")&&(x.turnFlags.forgePing??0)<3){x.turnFlags.forgePing=(x.turnFlags.forgePing??0)+1;const t=randomEnemyTarget();if(t)damageUnit(state,e,t.unit,1,side);}
-    if(x.effect==="L04"||x.effect==="friend_L04"){x.turnFlags.spells=(x.turnFlags.spells??0)+1;if(x.turnFlags.spells>=2&&!x.turnFlags.transformed){x.turnFlags.transformed=true;transform(x,"최종화 태윤",4,5,x.effect,state);}}
+    if((x.effect==="L04"||x.effect==="friend_L04")&&!x.finalForm){x.spellCount=(x.spellCount??0)+1;if(x.spellCount>=2){x.finalForm=true;transform(x,"최종화 태윤",4,5,x.effect,state);}}
   }
   cleanupDeaths(state,side);
 }
@@ -526,10 +527,16 @@ export function legalTargets(state,side,attackerIid) {
   if(found.row==="rear"&&!effectiveRanged(state,side,a))return [];
   const taunts=enemy.filter(x=>effectiveTaunt(state,1-side,x)&&!x.stealth);
   if(taunts.length)return taunts.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
-  let allowed=enemy.filter(x=>!x.stealth);
-  const front=allowed.filter(x=>x.row==="front");
-  if(!effectiveRanged(state,side,a)&&a.effect!=="rear_strike_front"&&front.length)allowed=front;
-  
+  const ranged=effectiveRanged(state,side,a);
+  const mustFightFront=!ranged&&a.effect!=="rear_strike_front";
+  const livingFront=enemy.filter(x=>x.row==="front");
+  let allowed;
+  if(mustFightFront&&livingFront.length) {
+    // Stealth does not let a normal attacker bypass the frontline to hit rear units.
+    allowed=livingFront.filter(x=>!x.stealth);
+  } else {
+    allowed=enemy.filter(x=>!x.stealth);
+  }
   if(!allowed.length&&enemy.length===0)return a.effect==="charge_minion"&&a.summonedTurn===state.turn?[]:[{kind:"hero",side:1-side}];
   return allowed.map(x=>({kind:"unit",iid:x.iid,side:1-side}));
 }
@@ -544,8 +551,8 @@ export function attack(state,side,attackerIid,targetRef) {
   } else {
     const target=findUnit(state,1-side,targetRef.iid);if(!target)return false;
     const atkA=effectiveAttack(state,side,a),atkB=effectiveAttack(state,1-side,target.unit);
-    damageUnit(state,1-side,target.unit,atkA,side,{sourceIid:a.iid,deferTriggers:true});
-    damageUnit(state,side,a,atkB,1-side,{sourceIid:target.unit.iid,deferTriggers:true});
+    damageUnit(state,1-side,target.unit,atkA,side,{sourceIid:a.iid,deferTriggers:true,combat:true});
+    damageUnit(state,side,a,atkB,1-side,{sourceIid:target.unit.iid,deferTriggers:true,combat:true});
     a.attackedTurn=state.turn;
     if(a.stealth)a.stealth=false;
     // Both combat damage packets are applied before either damage-trigger effect resolves.
@@ -556,9 +563,9 @@ export function attack(state,side,attackerIid,targetRef) {
     }
     if(target.unit.effect==="R18"||target.unit.effect==="taunt_reflect2")damageUnit(state,side,a,2,1-side,{sourceIid:target.unit.iid});
     if(a.effect==="ranged_freeze")target.unit.cannotAttackTurn=state.turn+1;
-    if((a.effect==="L15"||a.effect==="friend_L15")&&found.row==="front")healUnit(state,side,a,1);
     cleanupDeaths(state,side);
   }
+  if((a.effect==="L15"||a.effect==="friend_L15")&&found.row==="front")healUnit(state,side,a,1);
   state.totalActions++;checkGameOver(state);return true;
 }
 export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
@@ -585,26 +592,59 @@ export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
 }
 function endTurnEffects(state,side) {
   const p=state.players[side];
-  for(const u of ownUnits(state,side)) {
+  const units=ownUnits(state,side);
+
+  // Remove this turn's temporary attack changes before resolving end-of-turn support effects.
+  for(const u of units) {
+    if(Number.isFinite(u.tempAtk)&&u.tempAtk!==0)u.atk-=u.tempAtk;
+    u.tempAtk=0;
+  }
+
+  for(const u of units) {
     const pos=positionOf(p,u.iid);if(!pos)continue;
     u.row=pos.row;
-    if(u.effect==="S15"||u.effect==="rear_heal_ahead")if(pos.row==="rear"){const t=p.board.front[pos.index];if(t)healUnit(state,side,t,1);}
-    if(u.effect==="S16"||u.effect==="root_ambush"){if(pos.row==="rear")healUnit(state,side,u,1);}
-    if(u.effect==="C16"||u.effect==="spell_end_heal")if(p.spellsThisTurn>0)healUnit(state,side,u,1);
-    if(u.effect==="C21"||u.effect==="rear_ahead_temp_attack")if(pos.row==="rear"){const t=p.board.front[pos.index];if(t)buffAttack(t,1,state,u.name);}
-    if(u.effect==="C33"||u.effect==="taunt_shield_behind")if(pos.row==="front"){const t=p.board.rear[pos.index];if(t)t.shield=true;}
-    if(u.effect==="R11"||u.effect==="taunt_rear_heal")if(pos.row==="rear")healUnit(state,side,u,2);
-    if(u.effect==="R17"||u.effect==="low_hand_end_draw"){if(p.hand.length<=3&&!u.turnFlags.lowHandDraw){u.turnFlags.lowHandDraw=true;drawCard(state,side);}}
-    if(u.effect==="E05"||u.effect==="forgotten_librarian")if(p.hand.length<=2){const idx=p.deck.findIndex(c=>c.type==="주문"&&c.cost<=3);if(idx>=0){const c=p.deck.splice(idx,1)[0];addToHand(state,side,c);}}
-    if(u.effect==="L02"||u.effect==="friend_L02")if(pos.row==="rear"){drawCard(state,side);if(p.hand.length){const c=p.hand.pop();p.deck.push(c);}}
-    if(u.effect==="L09"||u.effect==="friend_L09"){const target=rand(ownUnits(state,side).filter(x=>x.iid!==u.iid).sort((a,b)=>a.hp-b.hp));if(target)healUnit(state,side,target,2);}
-    if(u.effect==="L16"||u.effect==="friend_L16")if(p.hand.length<=3)addToHand(state,side,{...TOKEN_CARDS.notes,rarity:"토큰"});
-    if(u.effect==="C06"||u.effect==="heal_trigger_hp"){} 
-    if(Number.isFinite(u.tempAtk))u.atk-=u.tempAtk;u.tempAtk=0;
-    u.stealth = (u.effect==="R09"||u.effect==="stealth_rear"||u.effect==="friend_L15") && pos.row==="rear";
-    if(u.effect==="S02"||u.effect==="starter_discount"){p.nextSpellDiscount=0;p.spellDiscountMinOne=false;}
+
+    if((u.effect==="S15"||u.effect==="rear_heal_ahead")&&pos.row==="rear") {
+      const t=p.board.front[pos.index];if(t)healUnit(state,side,t,1);
+    }
+    if((u.effect==="S16"||u.effect==="root_ambush")&&pos.row==="rear")healUnit(state,side,u,1);
+    if((u.effect==="C16"||u.effect==="spell_end_heal")&&p.spellsThisTurn>0)healUnit(state,side,u,1);
+    if((u.effect==="C21"||u.effect==="rear_ahead_temp_attack")&&pos.row==="rear") {
+      const t=p.board.front[pos.index];if(t)buffAttack(t,1,state,u.name);
+    }
+    if((u.effect==="C33"||u.effect==="taunt_shield_behind")&&pos.row==="front") {
+      const t=p.board.rear[pos.index];if(t)t.shield=true;
+    }
+    if((u.effect==="R11"||u.effect==="taunt_rear_heal")&&pos.row==="rear")healUnit(state,side,u,2);
+    if(u.effect==="R17"||u.effect==="low_hand_end_draw") {
+      if(p.hand.length<=3&&!u.turnFlags.lowHandDraw){u.turnFlags.lowHandDraw=true;drawCard(state,side);}
+    }
+    if(u.effect==="E05"||u.effect==="forgotten_librarian") {
+      if(p.hand.length<=2){const idx=p.deck.findIndex(card=>card.type==="주문"&&card.cost<=3);if(idx>=0){const card=p.deck.splice(idx,1)[0];addToHand(state,side,card);}}
+    }
+    if((u.effect==="L02"||u.effect==="friend_L02")&&pos.row==="rear") {
+      drawCard(state,side);
+      if(p.hand.length){const card=p.hand.pop();p.deck.push(card);}
+    }
+    if(u.effect==="L09"||u.effect==="friend_L09") {
+      const target=rand(ownUnits(state,side).filter(x=>x.iid!==u.iid).sort((a,b)=>a.hp-b.hp));
+      if(target)healUnit(state,side,target,2);
+    }
+    if(u.effect==="L16"||u.effect==="friend_L16") {
+      if(p.hand.length<=3)addToHand(state,side,{...TOKEN_CARDS.notes,rarity:"토큰"});
+    }
+    // Stealth is restored only while a rear-positioned stealth unit remains there.
+    u.stealth=(u.effect==="R09"||u.effect==="stealth_rear"||u.effect==="friend_L15")&&pos.row==="rear";
   }
-  if(p.turnsTaken===1){const shard=p.hand.findIndex(c=>c.id==="T08");if(shard>=0){const expired=p.hand.splice(shard,1)[0];log(state,`${expired.name} 효과가 만료되었습니다.`);}}
+
+  // All one-turn spell discounts expire at turn end, including C12 when no spell was cast.
+  p.nextSpellDiscount=0;
+  p.spellDiscountMinOne=false;
+
+  if(p.turnsTaken===1) {
+    const shard=p.hand.findIndex(card=>card.id==="T08");
+    if(shard>=0){const expired=p.hand.splice(shard,1)[0];log(state,`${expired.name} 효과가 만료되었습니다.`);}
+  }
   p.pendingUnusedMana=p.mana;
   p.tempMana=0;
 }
