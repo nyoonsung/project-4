@@ -295,7 +295,7 @@ function connectRoom(code){
  roomSocket.onmessage=e=>{
   let m;try{m=JSON.parse(e.data);}catch{return;}
   if(m.type==="connected"){onlineRole=m.role;localSide=m.role==="host"?0:1;toast(m.role==="host"?"친선 방을 열었습니다.":"친선 방에 참가했습니다.");}
-  if(m.type==="peer-joined"&&onlineRole==="host")roomSocket.send(JSON.stringify({type:"state",payload:game}));
+  if(m.type==="peer-joined"&&onlineRole==="host"){settled=false;turnStats={summons:0,spells:0,uses:0};game=createMatch(profile.decks[profile.activeDeck].cards||STARTER_DECK);prepareOpeningHands(game,null);gameMode="friendly";screen="match";render();startClock();roomSocket.send(JSON.stringify({type:"state",payload:game}));}
   if(m.type==="state"&&onlineRole==="guest"){game=m.payload;screen="match";render();if(game.result)finishMatch();}
   if(m.type==="clock"&&onlineRole==="guest"&&game){game.turnSeconds=m.payload?.turnSeconds??game.turnSeconds;render();}
   if(m.type==="action"&&onlineRole==="host"){applyAction(1,m.payload);roomSocket.send(JSON.stringify({type:"state",payload:game}));render();}
@@ -312,7 +312,7 @@ app.addEventListener("click",e=>{
  if(act==="close-modal"){closeModal();return;}
  if(act==="practice"){startPractice();return;}
  if(act==="friend"){friendModal();return;}
- if(act==="create-room"){const code=randCode();closeModal();online=true;localSide=0;gameMode="friendly";settled=false;turnStats={summons:0,spells:0,uses:0};game=createMatch(profile.decks[profile.activeDeck].cards);prepareOpeningHands(game);screen="match";render();connectRoom(code);openModal("초대 코드",'<div class="code-display">'+code+'</div><p class="subtle">친구에게 이 코드를 전달하세요.</p>','<button class="btn btn-primary" data-act="close-modal">확인</button>');startClock();return;}
+ if(act==="create-room"){const code=randCode();closeModal();online=true;localSide=0;gameMode="friendly";settled=false;turnStats={summons:0,spells:0,uses:0};game=null;screen="home";connectRoom(code);openModal("초대 코드",'<div class="code-display">'+code+'</div><p class="subtle">친구가 참가할 때까지 기다립니다. 참가하면 양쪽 모두 멀리건을 진행합니다.</p>','<button class="btn btn-primary" data-act="close-modal">확인</button>');return;}
  if(act==="join-room"){const code=$("[data-room-code]")?.value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code||"")){toast("6자리 코드를 입력하세요.");return;}closeModal();gameMode="friendly";online=true;connectRoom(code);return;}
  if(act==="detail"){cardDetail(button.dataset.id);return;}
  if(act==="craft"){const id=button.dataset.id;closeModal();buyCraft(id);return;}
