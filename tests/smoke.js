@@ -136,3 +136,56 @@ for (let n = 0; n < 8; n++) {
 }
 
 console.log("Formation health, ranged targeting, freeze, and full-health attack checks passed.");
+
+for (let n = 0; n < 8; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const side = state.current, enemy = 1-side, p = state.players[side];
+  chooseResource(state, "stable");
+  p.hand = [{...CARD_BY_ID.C11,iid:"rear-aura"}];
+  p.mana = 10;
+  assert.equal(playCard(state, side, 0, "rear", 1), true);
+  p.board.front[1] = {iid:"aura-beneficiary",name:"오라 대상",atk:1,hp:5,maxHp:5,effect:"boar",turnFlags:{},summonedTurn:0,attackedTurn:0,movedTurn:0};
+  state.players[enemy].board.front[0] = {iid:"aura-enemy",name:"피해 대상",atk:0,hp:6,maxHp:6,effect:"boar",turnFlags:{}};
+  endTurn(state, side);
+  chooseResource(state, "stable");
+  endTurn(state, enemy);
+  chooseResource(state, "stable");
+  assert.equal(attack(state, side, "aura-beneficiary", {kind:"unit",iid:"aura-enemy"}), true);
+  assert.equal(state.players[enemy].board.front[0].hp, 4, "후열 깃털방패 무희는 바로 앞 아군 공격력을 1 올려야 합니다.");
+}
+
+for (let n = 0; n < 8; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const spender = state.current, taxSide = 1-spender;
+  const taxMonk = {iid:"tax-monk",name:"세금 걷는 달마도사",atk:3,hp:6,maxHp:6,effect:"tax_monk",turnFlags:{}};
+  state.players[taxSide].board.front[0] = taxMonk;
+  assert.equal(chooseResource(state, "burst"), true);
+  assert.equal(taxMonk.hp, 7, "상대가 몰아쓰기로 추가 자원을 얻으면 세금 걷는 달마도사의 체력이 1 증가해야 합니다.");
+  assert.equal(taxMonk.maxHp, 7);
+}
+
+for (let n = 0; n < 8; n++) {
+  const state = createMatch(STARTER_DECK);
+  prepareOpeningHands(state);
+  replaceCards(state, 0, []);
+  const side = state.current, enemy = 1-side, p = state.players[side];
+  chooseResource(state, "stable");
+  p.hand = [{...CARD_BY_ID.R16,iid:"rear-striker"}];
+  p.mana = 10;
+  assert.equal(playCard(state, side, 0, "front", 0), true);
+  const striker = p.board.front[0];
+  state.players[enemy].board.front[0] = {iid:"front-blocker",name:"전열 방어자",atk:0,hp:4,maxHp:4,effect:"boar",turnFlags:{}};
+  state.players[enemy].board.rear[0] = {iid:"rear-target-r16",name:"후열 표적",atk:0,hp:4,maxHp:4,effect:"boar",turnFlags:{}};
+  endTurn(state, side);
+  chooseResource(state, "stable");
+  endTurn(state, enemy);
+  chooseResource(state, "stable");
+  assert.equal(legalTargets(state, side, striker.iid).some(target => target.iid === "rear-target-r16"), true,
+    "전열 파도칼 검객은 적 전열이 남아 있어도 후열을 공격할 수 있어야 합니다.");
+}
+
+console.log("Aura, opponent resource trigger, and rear-strike checks passed.");
