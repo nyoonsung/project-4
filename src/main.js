@@ -310,7 +310,9 @@ app.addEventListener("click",e=>{
  const act=button.dataset.act;
  if(act==="backdrop"&&e.target===button){closeModal();return;}
  if(act==="close-modal"){closeModal();return;}
- if(act==="practice"){startPractice();return;}
+ if(act==="practice"){openModal("연습 대전 난이도",'<p class="page-desc">상대 AI의 카드 전개 난이도를 선택하세요.</p><div class="friend-actions" style="margin-top:14px"><div class="friend-box"><h3>쉬움</h3><p>AI가 한 턴에 사용하는 카드 수가 적습니다.</p><button class="btn" data-act="start-easy">쉬움으로 시작</button></div><div class="friend-box"><h3>보통</h3><p>AI가 카드와 공격 기회를 적극적으로 활용합니다.</p><button class="btn btn-primary" data-act="start-normal">보통으로 시작</button></div></div>');return;}
+ if(act==="start-easy"){difficulty="쉬움";closeModal();startPractice();return;}
+ if(act==="start-normal"){difficulty="보통";closeModal();startPractice();return;}
  if(act==="friend"){friendModal();return;}
  if(act==="create-room"){const code=randCode();closeModal();online=true;localSide=0;gameMode="friendly";settled=false;turnStats={summons:0,spells:0,uses:0};game=null;screen="home";connectRoom(code);openModal("초대 코드",'<div class="code-display">'+code+'</div><p class="subtle">친구가 참가할 때까지 기다립니다. 참가하면 양쪽 모두 멀리건을 진행합니다.</p>','<button class="btn btn-primary" data-act="close-modal">확인</button>');return;}
  if(act==="join-room"){const code=$("[data-room-code]")?.value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code||"")){toast("6자리 코드를 입력하세요.");return;}closeModal();gameMode="friendly";online=true;connectRoom(code);return;}
