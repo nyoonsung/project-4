@@ -222,7 +222,7 @@ function summonEffect(state,side,u,row) {
   const draw=(n=1)=>{for(let i=0;i<n;i++)drawCard(state,side);};
   const healRandom=(n)=>{const x=randomAlly();if(x)healUnit(state,side,x,n);};
   switch(u.effect) {
-    case "S01": case "starter_wall": if(row==="front")u.taunt=true; break;
+    case "S01": case "starter_wall": break;
     case "front_hp": if(row==="front"){u.hp++;u.maxHp++;} break;
     case "S02": case "starter_discount": p.nextSpellDiscount=1; p.spellDiscountExpires=true; break;
     case "S03": case "starter_bell": {const x=randomAlly();if(x)buffAttack(x,1,state,u.name);break;}
@@ -238,10 +238,10 @@ function summonEffect(state,side,u,row) {
     case "S20": case "summon_random2": if(enemies.length){const t=randomEnemyUnit();if(t)damageUnit(state,1-side,t.unit,2,side);}break;
     case "S21": case "draw1": draw();break;
     case "C02": case "empty_front_buff": if(!enemyUnits(state,side).some(x=>x.row==="front"))buffAttack(u,1,state,u.name);break;
-    case "C03": case "ranged_if_rear": if(row==="rear")u.ranged=true;break;
+    case "C03": case "ranged_if_rear": break;
     case "C04": case "gain_mana1": p.tempMana++;p.mana++;notifyManaGain(state,side,1);break;
     case "C05": case "front_attack": if(row==="front")buffAttack(u,1,state,u.name);break;
-    case "C08": case "taunt_front": if(row==="front")u.taunt=true;break;
+    case "C08": case "taunt_front": break;
     case "C09": case "heal_mech": {const t=allies.find(x=>x.tags?.includes("기계"));if(t)healUnit(state,side,t,1);break;}
     case "C12": case "discount_spell": p.nextSpellDiscount=1;break;
     case "C13": case "death_spore": break;
@@ -265,7 +265,7 @@ function summonEffect(state,side,u,row) {
     case "R12": case "summon_rain": for(const t of enemies.filter(x=>row==="rear"||x.row==="front")){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}break;
     case "R15": case "repair_ally": {const t=randomAlly();if(t){healUnit(state,side,t,3);buffAttack(t,1,state,u.name);}break;}
     case "two_minions_buff": break;
-    case "reserve_bonus": if(p.lastChoice==="reserve"){draw();u.shield=true;}break;
+    case "reserve_bonus": if(p.previousChoice==="reserve"){draw();u.shield=true;}break;
     case "summon_move_ally": {const t=randomAlly();if(t){const old=positionOf(p,t.iid),dest=old?.row==="front"?"rear":"front",idx=firstEmpty(p,dest);if(idx>=0){p.board[old.row][old.index]=null;setUnit(p,dest,idx,t);}}break;}
     case "spell_count_ping": {const count=Math.min(3,p.spellsThisTurn);for(let n=0;n<count;n++){const t=rand(enemyUnits(state,side));if(t){const f=findUnit(state,1-side,t.iid);if(f)damageUnit(state,1-side,f.unit,1,side);}}break;}
     case "R18": case "taunt_reflect2": u.taunt=true;break;
@@ -324,7 +324,6 @@ function startTurn(state,side) {
     if(u.effect==="L03"||u.effect==="friend_L03")if(state.turn>u.summonedTurn&&!u.turnFlags.transformed){u.turnFlags.transformed=true;transform(u,"5분 뒤 출발 태완",4,3,u.effect,state);u.charge=true;}
     if(u.effect==="R19"||u.effect==="turnstart_heal_all") if(p.board.rear.filter(Boolean).length>=2)for(const t of ownUnits(state,side))healUnit(state,side,t,1);
   }
-  if(p.turnsTaken>1)drawCard(state,side);
   if(side!==state.first&&p.turnsTaken===1)addToHand(state,side,{...TOKEN_CARDS.shard,rarity:"토큰"});
   state.phase="resource";
   state.turnSeconds=75;state.turnStartedAt=Date.now();
@@ -334,10 +333,12 @@ export function chooseResource(state,choice) {
   if(state.phase!=="resource")return false;
   const p=state.players[state.current];
   if(choice==="reserve"&&p.mana<1)return false;
+  p.previousChoice=p.lastChoice??null;
   p.choice=choice;
   p.lastChoice=choice;
   if(choice==="burst"){p.mana+=2;p.tempMana+=2;p.pendingPenalty=true;notifyManaGain(state,state.current,2);}
   if(choice==="reserve"){p.mana-=1;p.pendingBonus=true;}
+  if(p.turnsTaken>1)drawCard(state,state.current);
   state.phase="action";log(state,`자원 운용: ${({stable:"안정 운용",burst:"몰아쓰기",reserve:"비축"})[choice]}`);
   return true;
 }
@@ -402,7 +403,7 @@ function applySpell(state,side,card,target) {
     case "summon_two_apprentices": spawn(state,side,"apprentice","front");spawn(state,side,"apprentice","front");break;
     case "mana2_debt1": p.mana+=2;p.tempMana+=2;p.pendingDebt=1;notifyManaGain(state,side,2);break;
     case "draw_conditional": draw(1);if(p.board.rear.some(Boolean)){draw(1);if(p.deck.length){const c=p.deck.shift();p.deck.push(c);}}break;
-    case "damage2_freeze": if(u&&f&&f.side!==side){damageUnit(state,e,u,2,side);u.turnFlags.frozen=true;}break;
+    case "damage2_freeze": if(u&&f&&f.side!==side){damageUnit(state,e,u,2,side);u.cannotAttackTurn=state.turn+1;}break;
     case "move_draw": if(u&&f&&f.side===side){const from=f.row, to=from==="front"?"rear":"front",idx=firstEmpty(p,to);if(idx>=0){p.board[from][f.index]=null;p.board[to][idx]=u;u.movedTurn=state.turn;draw(1);}}break;
     case "ally_fights": if(u&&f&&f.side===side&&f.row==="front"){const t=randomEnemyTarget();if(t){damageUnit(state,e,t.unit,3,side);}}break;
     case "damage3_rear4": if(u&&f&&f.side!==side)damageUnit(state,e,u,f.row==="rear"?4:3,side);break;
@@ -455,7 +456,7 @@ export function legalTargets(state,side,attackerIid) {
   if(!found)return [];
   const a=found.unit,enemy=allUnits(state,1-side);
   if(a.summonedTurn===state.turn&&!a.charge)return [];
-  if(a.turnFlags?.frozen)return [];
+  if(a.cannotAttackTurn===state.turn)return [];
   if(a.movedTurn===state.turn||a.attackedTurn===state.turn)return [];
   if(found.row==="rear"&&!a.ranged)return [];
   const taunts=enemy.filter(x=>effectiveTaunt(state,1-side,x)&&!x.stealth);
@@ -486,7 +487,7 @@ export function attack(state,side,attackerIid,targetRef) {
       if(a.effect==="L12"&&a.row==="front"&&!a.turnFlags.extraAttack){a.turnFlags.extraAttack=true;a.attackedTurn=0;}
     }
     if(target.unit.effect==="R18"||target.unit.effect==="taunt_reflect2")damageUnit(state,side,a,2,1-side,{sourceIid:target.unit.iid});
-    if(a.effect==="ranged_freeze")target.unit.turnFlags.frozen=true;
+    if(a.effect==="ranged_freeze")target.unit.cannotAttackTurn=state.turn+1;
     if(a.effect==="L15"&&found.row==="front")healUnit(state,side,a,1);
     if(a.effect==="L15"&&found.row==="rear")a.shield=true;
     cleanupDeaths(state,side);
@@ -502,12 +503,13 @@ export function moveMinion(state,side,iid,toRow,toIndex,forced=false) {
   p.board[f.row][f.index]=null;p.board[toRow][toIndex]=u;u.row=toRow;u.index=toIndex;u.movedTurn=state.turn;
   if(!forced)p.moved=true;
   if(u.effect==="C10"||u.effect==="move_hp"){if(!u.turnFlags.firstMove){u.turnFlags.firstMove=true;buffHealth(u,1);}}
+  if(u.effect==="root_ambush"&&f.row==="rear"&&toRow==="front")buffAttack(u,1,state,u.name);
   if(u.effect==="front_hp"){if(f.row==="front"&&toRow==="rear"){u.maxHp=Math.max(1,u.maxHp-1);u.hp=Math.min(u.hp,u.maxHp);}else if(f.row==="rear"&&toRow==="front"){u.maxHp++;u.hp++;}}
   if(u.effect==="C27"||u.effect==="move_heal_front"){const t=rand(p.board.front.filter(Boolean));if(t)healUnit(state,side,t,1);}
   if(u.effect==="R02"||u.effect==="move_ping"){const e=rand(enemyUnits(state,side));if(e){const target=findUnit(state,1-side,e.iid);if(target)damageUnit(state,1-side,target.unit,1,side);}}
   if(u.effect==="E01"||u.effect==="front_reposition"){if(toRow==="front"&&!u.turnFlags.reposition){u.turnFlags.reposition=true;buffAttack(u,2,state,u.name);}}
   if((u.effect==="C34"||u.effect==="charge_on_front")&&toRow==="front")u.charge=true;
-  if(u.effect==="L11"||u.effect==="friend_L11"){} // row aura is recalculated by placement.
+  if(u.effect==="R09"||u.effect==="stealth_rear"||u.effect==="friend_L15")u.stealth=toRow==="rear";
   log(state,`${u.name}: ${rowName(f.row)} → ${rowName(toRow)}`);
   cleanupDeaths(state,side);state.totalActions++;return true;
 }
@@ -529,8 +531,7 @@ function endTurnEffects(state,side) {
     if(u.effect==="L16"||u.effect==="friend_L16")if(p.hand.length<=3)addToHand(state,side,{...TOKEN_CARDS.notes,rarity:"토큰"});
     if(u.effect==="C06"||u.effect==="heal_trigger_hp"){} 
     if(Number.isFinite(u.tempAtk))u.atk-=u.tempAtk;u.tempAtk=0;
-    if(u.turnFlags.frozen)u.turnFlags.frozen=false;
-    u.stealth = (u.effect==="R09"||u.effect==="stealth_rear") && pos.row==="rear";
+    u.stealth = (u.effect==="R09"||u.effect==="stealth_rear"||u.effect==="friend_L15") && pos.row==="rear";
     if(u.effect==="S02"||u.effect==="starter_discount")p.nextSpellDiscount=0;
   }
   if(p.turnsTaken===1){const shard=p.hand.findIndex(c=>c.id==="T08");if(shard>=0){const expired=p.hand.splice(shard,1)[0];log(state,`${expired.name} 효과가 만료되었습니다.`);}}
