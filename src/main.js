@@ -206,7 +206,8 @@ function slotHTML(side,row,index){
 function resourcePanel(){
  if(game.phase!=="resource"||game.current!==localSide)return "";
  const p=game.players[localSide];
- return '<div class="choice-panel"><button class="choice-card" data-act="resource" data-choice="stable"><b>안정 운용</b><small>추가 효과 없음. 다음 턴 불이익도 없습니다.</small></button><button class="choice-card" data-act="resource" data-choice="burst"><b>몰아쓰기 · +2</b><small>이번 턴 임시 자원 +2, 다음 턴 자원 -2.</small></button><button class="choice-card" data-act="resource" data-choice="reserve" '+(p.mana<1?"disabled":"")+'><b>비축 · -1</b><small>이번 턴 자원 1을 지불하고 다음 턴 임시 자원 +1.</small></button></div>';
+ const previous=p.lastChoice==="burst"?"지난 선택 효과: 기본 자원 -2 적용":p.lastChoice==="reserve"?"지난 선택 효과: 임시 자원 +1 적용":p.lastChoice==="stable"?"지난 선택: 안정 운용":"";
+ return '<div class="choice-panel"><div class="choice-heading"><b>이번 턴의 자원 운용을 선택하세요</b><small>'+previous+'</small></div><button class="choice-card" data-act="resource" data-choice="stable"><b>안정 운용</b><small>추가 효과 없음. 다음 턴 불이익도 없습니다.</small></button><button class="choice-card" data-act="resource" data-choice="burst"><b>몰아쓰기 · +2</b><small>이번 턴 임시 자원 +2, 다음 턴 기본 자원 -2.</small></button><button class="choice-card" data-act="resource" data-choice="reserve" '+(p.mana<1?"disabled":"")+'><b>비축 · -1</b><small>이번 턴 자원 1을 지불하고 다음 턴 임시 자원 +1.</small></button></div>';
 }
 function mulliganPanel(){
  if(game.phase!=="mulligan"||game.mulliganDone[localSide])return "";
@@ -218,7 +219,7 @@ function matchView(){
  const mine=game.players[localSide],enemy=game.players[1-localSide],myTurn=game.current===localSide,waiting=!myTurn||game.phase==="resource"||game.phase==="mulligan";
  const hand=mine.hand.map((c,i)=>'<div data-act="hand" data-index="'+i+'" class="hand-card '+(selectedCard===i?"selected":"")+'">'+
  '<div class="card-art '+rarityClass(c.rarity)+'"><span class="rarity-tag rarity-'+c.rarity+'">'+c.rarity+'</span><span class="card-cost">'+c.cost+'</span>'+portraitHTML(c)+'</div><div class="card-info"><div class="card-name">'+esc(c.name)+'</div><div class="card-stats"><span>'+(c.type==="하수인"?"⚔ "+c.atk+" · ♥ "+c.hp:"주문")+'</span><span></span></div><div class="card-text">'+esc(c.text)+'</div></div></div>').join("");
- const hero=side=>'<div class="hero-panel '+(side===1-localSide?"enemy":"")+'" data-act="hero" data-side="'+side+'"><div class="hero-portrait">'+(side===localSide?"🧙":"👹")+'</div><div><div class="hero-name">'+esc(game.players[side].name)+'</div><div class="hero-hp">♥ '+Math.max(0,game.players[side].heroHp)+'</div></div><span class="resource-display">'+game.players[side].mana+'/'+game.players[side].maxMana+'</span></div>';
+ const hero=side=>'<div class="hero-panel '+(side===1-localSide?"enemy":"") + '" data-act="hero" data-side="'+side+'"><div class="hero-portrait">'+(side===localSide?"🧙":"👹")+'</div><div class="hero-info"><div class="hero-name">'+esc(game.players[side].name)+'</div><div class="hero-hp">♥ '+Math.max(0,game.players[side].heroHp)+'</div>'+(side!==localSide?'<div class="opponent-meta"><span class="opponent-hand">▰ ▰ ▰ <b>'+game.players[side].hand.length+'장</b></span><span>덱 '+game.players[side].deck.length+' · 버림 '+game.players[side].graveyard.length+'</span></div>':'')+'</div><span class="resource-display">'+game.players[side].mana+'/'+game.players[side].maxMana+'</span></div>';
  const renderRow=(side,row)=>'<div class="row-label">'+(side===1-localSide?"상대 ":"내 ") +(row==="front"?"전열":"후열")+'</div><div class="board-row">'+[0,1,2].map(i=>slotHTML(side,row,i)).join("")+'</div>';
  return '<div class="match-shell"><div class="match-top">'+hero(1-localSide)+'<div class="turn-clock '+(game.turnSeconds<=15?"warn":"")+'">TURN '+game.turn+' · '+(game.turnSeconds??75)+'s</div>'+hero(localSide)+'</div>'+
  resourcePanel()+mulliganPanel()+
@@ -285,21 +286,23 @@ function finishMatch(){
 }
 function applyAction(side,action){
  if(!game||game.result||!action||![0,1].includes(side))return false;
+ let success=false;
  if(action.type==="mulligan") {
   if(game.phase!=="mulligan"||game.mulliganDone[side])return false;
   replaceCards(game,side,action.indexes||[]);
+  success=game.mulliganDone[side]===true;
  } else if(action.type==="surrender") {
-  surrender(game,side);
+  surrender(game,side);success=!!game.result;
  } else {
   if(game.current!==side)return false;
-  if(action.type==="resource")chooseResource(game,action.choice);
-  if(action.type==="play")playCard(game,side,action.handIndex,action.row,action.index,action.target);
-  if(action.type==="attack")attack(game,side,action.attackerIid,action.target);
-  if(action.type==="move")moveMinion(game,side,action.iid,action.toRow,action.toIndex);
-  if(action.type==="end")endTurn(game,side);
+  if(action.type==="resource")success=chooseResource(game,action.choice);
+  if(action.type==="play")success=playCard(game,side,action.handIndex,action.row,action.index,action.target);
+  if(action.type==="attack")success=attack(game,side,action.attackerIid,action.target);
+  if(action.type==="move")success=moveMinion(game,side,action.iid,action.toRow,action.toIndex);
+  if(action.type==="end")success=endTurn(game,side);
  }
  if(game.result)finishMatch();
- return true;
+ return success;
 }
 function dispatch(action){
  if(!game)return;
@@ -335,22 +338,29 @@ function startClock(){
  clearInterval(clock);
  clock=setInterval(()=>{
   if(!game||game.result||screen!=="match"||onlinePeerDisconnected)return;
+  const activePhase=game.phase==="resource"||game.phase==="action";
+  if(!activePhase)return;
   if(online){
-   if(onlineRole==="host"&&game.phase==="action") {
+   if(onlineRole==="host") {
     game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);
     if(game.turnSeconds===0) {
-     applyAction(game.current,{type:"end"});
+     if(game.phase==="resource")applyAction(game.current,{type:"resource",choice:"stable"});
+     if(game.phase==="action")applyAction(game.current,{type:"end"});
      roomSocket?.send(JSON.stringify({type:"state",payload:game}));
      render();
      if(game.result)finishMatch();
+     else toast("시간이 종료되어 턴이 자동으로 종료되었습니다.");
     } else if(game.turnSeconds%5===0)roomSocket?.send(JSON.stringify({type:"clock",payload:{turnSeconds:game.turnSeconds}}));
    }
    return;
   }
-  if(game.current===localSide&&game.phase==="action") {
+  if(game.current===localSide) {
    game.turnSeconds=Math.max(0,(game.turnSeconds??75)-1);
-   if(game.turnSeconds===0){dispatch({type:"end"});toast("시간 종료로 턴이 끝났습니다.");}
-   else if(game.turnSeconds%5===0)render();
+   if(game.turnSeconds===0) {
+    if(game.phase==="resource")dispatch({type:"resource",choice:"stable"});
+    if(game.phase==="action")dispatch({type:"end"});
+    toast("시간이 종료되어 턴이 자동으로 종료되었습니다.");
+   } else if(game.turnSeconds%5===0)render();
   }
  },1000);
 }
