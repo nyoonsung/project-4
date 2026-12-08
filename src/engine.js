@@ -419,9 +419,11 @@ function effectiveAttack(state,side,unit) {
   if(unit.effect==="full_hp_attack"&&unit.hp>=unit.maxHp)attack++;
   if(unit.effect==="rear_ahead_attack"&&pos?.row==="rear"&&p.board.front[pos.index])attack++;
   if(unit.effect==="two_minions_buff"&&p.summonedThisTurn>=2)attack+=2;
-  if(unit.effect==="friend_L11") {
-    if(pos?.row==="front"&&(p.board.front[pos.index-1]||p.board.front[pos.index+1]))attack++;
-    else if(pos?.row==="rear"&&p.board.front[pos.index])attack+=2;
+  for(const aura of ownUnits(state,side)) {
+    const auraPos=positionOf(p,aura.iid);
+    if(aura.effect!=="friend_L11"||!auraPos)continue;
+    if(auraPos.row==="front"&&pos?.row==="front"&&Math.abs(auraPos.index-pos.index)===1)attack++;
+    if(auraPos.row==="rear"&&pos?.row==="front"&&auraPos.index===pos.index)attack+=2;
   }
   return attack;
 }
@@ -430,7 +432,7 @@ function effectiveTaunt(state,side,unit) {
   const p=state.players[side],pos=positionOf(p,unit.iid);
   if(!pos)return false;
   if((unit.effect==="double_gate"||unit.effect==="friend_L13")&&pos.row==="rear"&&p.board.front[pos.index])return true;
-  if(pos.row==="front"&&p.board.rear[pos.index]?.effect==="friend_L13")return true;
+  if(pos.row==="front"&&(p.board.rear[pos.index]?.effect==="friend_L13"||p.board.rear[pos.index]?.effect==="double_gate"))return true;
   return false;
 }
 export function legalTargets(state,side,attackerIid) {
